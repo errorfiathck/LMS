@@ -1,6 +1,6 @@
 # Academy LMS
 
-A Persian-language staff training and operations portal for Mr. Mahmoudi Academy. It manages learning paths, quizzes, staff records, attendance, and payroll.
+A staff training and operations portal for Mr. Mahmoudi Academy. It manages learning paths, quizzes, staff records, attendance, and payroll.
 
 The backend uses Django and Django REST Framework. The frontend uses React, TypeScript, and Vite. Local development uses SQLite, and deployments can use PostgreSQL.
 
