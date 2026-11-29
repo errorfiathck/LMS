@@ -1,0 +1,58 @@
+.qr-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(34rem, calc(100% - 24px));
+    max-width: none;
+    max-height: calc(100dvh - 24px);
+    padding: clamp(16px, 4vw, 26px);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: #fff;
+    color: var(--ink);
+    box-shadow: 0 24px 72px #0004;
+    text-align: start;
+}
+.qr-dialog::backdrop { background: #0009; }
+:root[data-theme=dark] .qr-dialog { background: #252525; }
+.qr-dialog header, .qr-dialog footer, .qr-meta, .qr-question-tools {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.qr-dialog header, .qr-meta { justify-content: space-between; }
+.qr-dialog header span, .qr-meta { color: var(--muted); font-size: .85rem; }
+.qr-dialog h2 { margin: 3px 0 0; }
+.qr-dialog form { display: grid; gap: 9px; }
+.qr-dialog textarea {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 6rem;
+    resize: vertical;
+    padding: 10px 12px;
+    font: inherit;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+}
+.qr-dialog footer { margin-top: 10px; }
+.qr-question, .qr-admin-detail {
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.qr-question-tools { justify-content: flex-end; margin: 0 0 10px; }
+.qr-question-tools button { min-height: 44px; }
+.qr-admin-details summary { cursor: pointer; padding-block: 10px; font-weight: 700; }
+.qr-admin-detail dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; }
+.qr-admin-detail dt { color: var(--muted); }
+.qr-admin-detail dd { margin: 0; }
+.qr-dialog footer > button { width: auto; min-height: 44px; margin: 0; }
+.qr-dialog footer > .primary { flex: 1 1 9rem; }
+.qr-admin-detail h4 { margin: 10px 0 4px; }
+.qr-admin-detail p, .qr-admin-detail ol { margin: 4px 0 8px; }
+.qr-admin-detail dd[dir=ltr] { text-align: right; }

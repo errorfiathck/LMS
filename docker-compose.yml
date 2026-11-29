@@ -1,0 +1,73 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: lms
+      POSTGRES_USER: lms
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-development-only}
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U lms]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  web:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://lms:${POSTGRES_PASSWORD:-development-only}@db:5432/lms
+      VIDEO_ROOT: /srv/lms/private-videos
+    depends_on:
+      db: {condition: service_healthy}
+    volumes:
+      - "${VIDEO_HOST_PATH:-./private-videos}:/srv/lms/private-videos"
+      - django_static:/app/staticfiles
+    expose: ["8000"]
+    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 60"
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.nginx
+    depends_on: [web]
+    ports: ["80:80"]
+    volumes:
+      - "${VIDEO_HOST_PATH:-./private-videos}:/srv/lms/private-videos:ro"
+      - django_static:/srv/django-static:ro
+  automation:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://lms:${POSTGRES_PASSWORD:-development-only}@db:5432/lms
+      VIDEO_ROOT: /srv/lms/private-videos
+    volumes:
+      - "${VIDEO_HOST_PATH:-./private-videos}:/srv/lms/private-videos:ro"
+    depends_on:
+      db: {condition: service_healthy}
+    command: python manage.py run_automation_rules --interval 300
+    restart: unless-stopped
+  personnel_sms:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://lms:${POSTGRES_PASSWORD:-development-only}@db:5432/lms
+      VIDEO_ROOT: /srv/lms/private-videos
+    volumes:
+      - "${VIDEO_HOST_PATH:-./private-videos}:/srv/lms/private-videos:ro"
+    depends_on:
+      db: {condition: service_healthy}
+      web: {condition: service_started}
+    command: python manage.py run_personnel_sms --interval 15
+    restart: unless-stopped
+  quiz_deadlines:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://lms:${POSTGRES_PASSWORD:-development-only}@db:5432/lms
+    depends_on:
+      db: {condition: service_healthy}
+      web: {condition: service_started}
+    command: python manage.py expire_quiz_attempts --loop --interval 5
+    restart: unless-stopped
+volumes:
+  postgres_data:
+  django_static:

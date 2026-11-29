@@ -1,0 +1,10 @@
+{
+  "pass_percent": 75,
+  "questions": [
+    {
+      "question": "کدام گزینه صحیح است؟",
+      "options": ["گزینه اول", "گزینه دوم"],
+      "answer_index": 0
+    }
+  ]
+}

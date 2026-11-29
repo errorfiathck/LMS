@@ -1,0 +1,89 @@
+/* Reference palette: yellow #ffcc00, gray #cccccc, black and white.
+   Gold ink provides readable accent text on light surfaces. */
+:root {
+    --brand-yellow: #ffcc00;
+    --brand-ink: #111111;
+    --brand-gray: #cccccc;
+    --brand-gold-ink: #806600;
+    --theme-danger: #a43148;
+    --theme-success: #276b55;
+    --ink: #222222;
+    --muted: #666666;
+    --line: #dddddd;
+    --purple: var(--brand-gold-ink);
+    --purple-dark: #665200;
+    color: var(--ink);
+    background: #f4f4f4;
+    accent-color: var(--brand-gold-ink);
+}
+:root[data-theme=dark] {
+    --theme-danger: #f3a8b9;
+    --theme-success: #9fdbba;
+    --purple: var(--brand-yellow);
+    --purple-dark: #ffda47;
+    --ink: #f5f5f5;
+    --muted: #bdbdbd;
+    --line: #444444;
+    color-scheme: dark;
+}
+.sx-root { --sx-accent: var(--brand-gold-ink); }
+.ac-scope { --ac-accent: var(--brand-gold-ink); }
+:root[data-theme=dark] .sx-root { --sx-accent: var(--brand-yellow); }
+:root[data-theme=dark] .ac-scope { --ac-accent: var(--brand-yellow); }
+.sidebar { background: #111111; }
+.sidebar .brand small, .sidebar .nav-caption { color: var(--brand-gray); }
+.nav-item.active { background: #303030; box-shadow: inset -3px 0 var(--brand-yellow); }
+.active .nav-icon { color: var(--brand-yellow); }
+.stat-featured, .course-art { background: var(--brand-yellow); color: var(--brand-ink); }
+.stat-featured>small, .stat-featured .stat-foot, .stat-featured .stat-icon { color: #333333; }
+.stat-featured .stat-icon { background: #00000012; }
+.stat-featured .stat-decoration { color: #0000000b; }
+.primary, .otp-submit, .ac-scope .ac-button.primary,
+.sx-root .sm-button.accent, :root[data-theme=dark] .sx-root .sm-button.accent,
+.lp-portal .lp-begin { background: var(--brand-yellow); color: var(--brand-ink); border-color: var(--brand-yellow); }
+.primary:hover, .otp-submit:hover, .sx-root .sm-button.accent:hover,
+.ac-scope .ac-button.primary:hover, .lp-portal .lp-begin:hover { background: #ffda47; color: var(--brand-ink); }
+.otp-story { background: radial-gradient(ellipse at 90% 10%, #ffcc001c, transparent 55%), #111111; }
+.otp-story .otp-brand small { color: var(--brand-gray); }
+.hero-progress .progress-track i { background: var(--brand-yellow); }
+:where(button, a, input, select, textarea, summary):focus-visible { outline: 3px solid #806600; outline-offset: 3px; }
+:root[data-theme=dark] :where(button, a, input, select, textarea, summary):focus-visible { outline-color: var(--brand-yellow); }
+::selection { background: var(--brand-yellow); color: var(--brand-ink); }
+
+.otp-login { --ot-muted: #666666; }
+.otp-story h1 em, .otp-roadmap strong { color: var(--brand-yellow); }
+:root[data-theme=dark] .stat-card.stat-featured { background: var(--brand-yellow); color: var(--brand-ink); border-color: var(--brand-yellow); }
+:root[data-theme=dark] .stat-card.stat-featured>small,
+:root[data-theme=dark] .stat-card.stat-featured .stat-foot { color: #333333; }
+
+/* Native controls and login surfaces must follow the selected appearance too. */
+:root { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+.otp-access-top, .otp-step, .otp-step span, .otp-intro,
+.otp-card label small, .otp-support, .otp-access-footer { color: #666666; }
+.otp-card input::placeholder { color: #757575; }
+:root[data-theme=dark] .otp-login { --ot-ink: #f5f5f5; --ot-muted: #bdbdbd; background: #191919; }
+:root[data-theme=dark] .otp-access { background: #191919; }
+:root[data-theme=dark] .otp-card input { background: #262626; color: #f5f5f5; border-color: #555555; }
+:root[data-theme=dark] .otp-card input::placeholder { color: #aaaaaa; }
+:root[data-theme=dark] .otp-lock { background: #303030; border-color: #555555; color: #ffcc00; }
+:root[data-theme=dark] .otp-access-top,
+:root[data-theme=dark] .otp-step,
+:root[data-theme=dark] .otp-step span,
+:root[data-theme=dark] .otp-intro,
+:root[data-theme=dark] .otp-intro bdi,
+:root[data-theme=dark] .otp-card label small,
+:root[data-theme=dark] .otp-support,
+:root[data-theme=dark] .otp-support p,
+:root[data-theme=dark] .otp-access-footer { color: #bdbdbd; }
+:root[data-theme=dark] .otp-support { border-color: #444444; }
+:root[data-theme=dark] .otp-phone-review { background: #262626; color: #eeeeee; border-color: #555555; }
+:root[data-theme=dark] .otp-phone-review button,
+:root[data-theme=dark] .otp-resend { color: #ffcc00; }
+/* Prevent fixed grid minimums from clipping narrow tablet windows. */
+@media (min-width:701px) and (max-width:900px) {
+    .otp-login { grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}

@@ -1,0 +1,354 @@
+.tq-panel {
+    min-width: 0
+}
+
+.tq-rules-title,
+.tq-rules {
+    color: #c32132;
+    font-size: clamp(18px, 2vw, 23px);
+    font-weight: 800;
+    line-height: 2.1
+}
+
+.tq-rules {
+    padding-inline-start: 30px
+}
+
+.tq-rules li {
+    margin: 14px 0
+}
+
+.tq-accept {
+    font-size: 18px;
+    font-weight: 800;
+    color: #c32132;
+    line-height: 1.9
+}
+
+.tq-warning {
+    padding: 16px;
+    border: 1px solid #ecc2c7;
+    border-radius: 12px;
+    background: #fff3f4;
+    line-height: 1.9
+}
+
+.tq-start {
+    margin-top: 16px;
+    min-width: 180px
+}
+
+.tq-topbar {
+    display: flex;
+    justify-content: space-between;
+    gap: 15px;
+    flex-wrap: wrap;
+    margin: 20px 0;
+    padding: 16px;
+    border: 1px solid var(--sx-border, #ddd);
+    border-radius: 12px
+}
+
+.tq-topbar [role=timer] {
+    font-variant-numeric: tabular-nums;
+    color: #b42638
+}
+
+.tq-numbers {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 20px 0
+}
+
+.tq-numbers button {
+    width: 40px;
+    height: 40px;
+    border: 1px solid #cccccc;
+    border-radius: 5px;
+    color: inherit;
+    background: var(--sx-bg, #fff);
+    font: inherit;
+    cursor: pointer
+}
+
+.tq-numbers button.answered {
+    background: #e6f4ed;
+    border-color: #5b9c7c;
+    color: #245c40
+}
+
+.tq-numbers button[aria-current=step] {
+    outline: 3px solid #ffcc00;
+    outline-offset: 2px
+}
+
+.tq-question {
+    border: 0;
+    padding: 15px 0;
+    margin: 0;
+    min-width: 0
+}
+
+.tq-question legend {
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.9;
+    margin-bottom: 15px
+}
+
+.tq-question label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border: 1px solid var(--sx-border, #ddd);
+    border-radius: 10px;
+    padding: 15px;
+    margin: 12px 0;
+    line-height: 1.8
+}
+
+.tq-navigation {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 20px 0
+}
+
+.tq-submit {
+    margin-top: 25px
+}
+
+.tq-failure,
+.tq-error {
+    color: #bf2033;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 2
+}
+
+.tq-success {
+    color: #247149;
+    font-size: 23px;
+    line-height: 1.9
+}
+
+.tq-score {
+    display: block;
+    margin: 20px 0;
+    font-size: 24px
+}
+
+.tq-result>p {
+    line-height: 1.9
+}
+
+[data-theme=dark] .tq-rules,
+[data-theme=dark] .tq-rules-title,
+[data-theme=dark] .tq-accept,
+[data-theme=dark] .tq-error,
+[data-theme=dark] .tq-failure,
+[data-theme=dark] .tq-topbar [role=timer] {
+    color: #ff8998
+}
+
+[data-theme=dark] .tq-warning {
+    background: #3d2630;
+    border-color: #80505c
+}
+
+[data-theme=dark] .tq-numbers button.answered {
+    background: #214434;
+    color: #b9e6cf
+}
+
+[data-theme=dark] .tq-success {
+    color: #8fdfb4
+}
+
+@media(max-width:650px) {
+    .tq-rules {
+        font-size: 18px
+    }
+
+    .tq-numbers {
+        gap: 9px
+    }
+
+    .tq-numbers button {
+        width: 36px;
+        height: 36px
+    }
+
+    .tq-navigation {
+        flex-wrap: wrap
+    }
+
+    .tq-submit,
+    .tq-start {
+        width: 100%
+    }
+
+    .tq-question legend {
+        font-size: 18px
+    }
+}
+
+.tq-entry-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+.tq-entry-actions .tq-start {
+    margin-top: 0;
+}
+
+@media (max-width: 650px) {
+    .tq-entry-actions>button {
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+    }
+}
+
+.tq-recovery {
+    border-inline-start: 4px solid var(--accent, #e7b927);
+}
+
+.tq-recovery-tag {
+    font-weight: 700;
+}
+
+.tq-recovery dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+    gap: 10px;
+    margin-block: 18px;
+}
+
+.tq-recovery dl>div {
+    padding: 12px;
+    border: 1px solid currentColor;
+    border-color: color-mix(in srgb, currentColor 20%, transparent);
+    border-radius: 10px;
+}
+
+.tq-recovery dd {
+    margin: 4px 0 0;
+    font-weight: 700;
+}
+
+.tq-answer-tools {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 12px
+}
+
+.tq-clear-answer {
+    border: 1px solid var(--sx-border, #ddd);
+    border-radius: 9px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: .78rem;
+    padding: 10px 14px;
+    cursor: pointer
+}
+
+.tq-clear-answer:disabled {
+    opacity: .45;
+    cursor: default
+}
+
+.tq-answer-tools small {
+    font-size: .74rem;
+    color: var(--sx-muted, #888);
+    line-height: 1.8
+}
+
+.tq-navigation {
+    align-items: center;
+    padding: 14px;
+    border: 1px solid var(--sx-border, #ddd);
+    border-radius: 13px;
+    background: #88806
+}
+
+.tq-navigation>button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 44px;
+    min-width: 140px;
+    font: inherit;
+    font-size: .85rem;
+    cursor: pointer;
+    border: 1px solid var(--sx-border, #ddd);
+    border-radius: 10px;
+    padding: 10px 16px;
+    white-space: nowrap
+}
+
+.tq-navigation>button.primary {
+    background: #ffcc00;
+    color: #181818;
+    border-color: #ffcc00
+}
+
+.tq-navigation>button.secondary-button {
+    background: transparent;
+    color: inherit
+}
+
+.tq-navigation>button:disabled {
+    opacity: .4;
+    cursor: default
+}
+
+.tq-question-position {
+    font-size: .76rem;
+    white-space: nowrap;
+    color: var(--sx-muted, #888);
+    font-variant-numeric: tabular-nums
+}
+
+.tq-navigation :focus-visible,
+.tq-clear-answer:focus-visible {
+    outline: 2px solid #c7a000;
+    outline-offset: 3px
+}
+
+@media(max-width:650px) {
+    .tq-navigation {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        padding: 10px;
+        gap: 8px
+    }
+
+    .tq-navigation>button {
+        min-width: 0;
+        padding: 10px 8px;
+        font-size: .73rem;
+        gap: 5px;
+        width: 100%
+    }
+
+    .tq-question-position {
+        font-size: .65rem
+    }
+
+    .tq-answer-tools {
+        gap: 8px
+    }
+
+    .tq-answer-tools small {
+        width: 100%
+    }
+}

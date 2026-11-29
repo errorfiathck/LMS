@@ -1,0 +1,97 @@
+.notifications-list {
+    display: grid;
+    gap: 10px
+}
+
+.notification-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px
+}
+
+.notification-item.unread {
+    border-right: 3px solid #ffcc00;
+    background: #fefefe
+}
+
+.notification-mark {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    background: #f7f7f7;
+    color: #806600
+}
+
+.notification-item b {
+    font-size: 11px;
+    color: #424242
+}
+
+.notification-item p {
+    font-size: 10px;
+    color: #828282;
+    margin: 5px 0
+}
+
+.notification-item small {
+    font-size: 9px;
+    color: #a2a2a2
+}
+
+.mark-read {
+    margin-right: auto;
+    border: 1px solid #ececec;
+    background: #fff;
+    color: #806600;
+    border-radius: 7px;
+    padding: 6px 9px;
+    font-size: 9px;
+    white-space: nowrap
+}
+
+.mark-read:hover {
+    background: #f8f8f8
+}
+
+.direct-message-content {
+    display: grid;
+    gap: 7px;
+    flex: 1;
+    min-width: 0
+}
+
+.direct-message-content .message-body {
+    margin: 0;
+    color: #6e6e6e;
+    font-size: 12px;
+    line-height: 2;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere
+}
+
+.direct-message-content audio {
+    display: block;
+    width: min(100%, 460px);
+    height: 42px;
+    margin: 3px 0
+}
+
+@media(max-width:620px) {
+    .notification-item {
+        padding: 12px;
+        gap: 9px
+    }
+
+    .mark-read {
+        font-size: 8px;
+        padding: 5px 6px
+    }
+}.notification-item.fine-notification{border-inline-start:4px solid #cb4545}.fine-notification .notification-mark{background:#c8393918;color:#bf3535;font-weight:800}.fine-notification p{white-space:pre-wrap;font-size:13px;line-height:2;overflow-wrap:anywhere}.fine-notification b{font-size:14px}.fine-notification>div{min-width:0;flex:1}
+:root[data-theme] .notification-item.fine-notification{border-inline-start:4px solid #cb4545}

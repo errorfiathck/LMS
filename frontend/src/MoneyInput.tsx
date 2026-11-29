@@ -1,0 +1,9 @@
+import {payrollAmountTone} from './payrollAmountTone';
+import React from 'react';
+export function moneyDigits(value:string){return value.replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[,٬\s]/g,'')}
+export function MoneyInput({name,value,max=10000000000000,onValue,form,disabled,payrollKind}:{name:string;value:number;max?:number;onValue?:(n:number)=>void;form?:string;disabled?:boolean;payrollKind?:'earning'|'deduction'}){
+ const[raw,S]=React.useState(String(value));const id=React.useId();
+ const valid=/^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw))&&Number(raw)<=max&&Number(raw)%10===0;
+ const tone=valid&&payrollKind?payrollAmountTone(raw,payrollKind):undefined;
+ return <><input form={form} disabled={disabled} type="hidden" name={name} value={raw}/><input form={form} disabled={disabled} className={tone} name={name+'_display'} type="text" inputMode="numeric" dir="ltr" required aria-describedby={id} defaultValue={new Intl.NumberFormat('en-US').format(value)} onChange={e=>{const digits=moneyDigits(e.target.value);if(!/^\d*$/.test(digits)){e.target.setCustomValidity('فقط عدد صحیح ریالی وارد کنید.');return}S(digits);const n=Number(digits);const okay=digits!==''&&Number.isSafeInteger(n)&&n<=max&&n%10===0;e.target.setCustomValidity(okay?'':'مبلغ باید مضرب ۱۰ ریال و در محدوده مجاز باشد.');const caret=e.target.selectionStart??0;const before=moneyDigits(e.target.value.slice(0,caret)).length;e.target.value=digits?new Intl.NumberFormat('en-US').format(n):'';let pos=0,count=0;while(pos<e.target.value.length&&count<before){if(/\d/.test(e.target.value[pos]))count++;pos++}e.target.setSelectionRange(pos,pos);onValue?.(n)}}/><small className={tone} id={id} aria-live="polite">{valid?`${new Intl.NumberFormat('fa-IR').format(Number(raw))} ریال`:'مبلغ صحیح و مضرب ۱۰ ریال وارد کنید.'}</small></>
+}

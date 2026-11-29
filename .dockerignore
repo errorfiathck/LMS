@@ -1,0 +1,11 @@
+.git
+.venv
+.env
+.env.*
+!.env.example
+.secrets
+.local-credentials.txt
+db.sqlite3*
+private-videos
+**/__pycache__
+frontend/node_modules

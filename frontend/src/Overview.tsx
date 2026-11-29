@@ -1,0 +1,49 @@
+import './performance-highlights.css';
+import {MemberStatusFilter} from './MemberStatusFilter';
+import {MemberPagination,useMemberPageSize} from './MemberPagination';
+import React from 'react';
+import './overview.css';
+import {OverviewTeams} from './OverviewTeams';
+export type OverviewSection={key:string;title:string;hint:string;group:string;value:number;unit:'count'|'seconds'};
+export type OverviewData={generated_at:string;sections:OverviewSection[]};
+type Row={performance?:string;id:string;title:string;subtitle:string;person?:string;phone?:string;user_id?:number;script_id?:string;at:string|null;member_count?:number;fields:{label:string;value:string|number;type?:string}[]};
+type Details={section:string;title:string;count:number;page:number;pages:number;unassigned_count?:number;results:Row[]};
+const fa=new Intl.NumberFormat('fa-IR');
+const date=(value:string)=>{const parsed=new Date(value);return Number.isNaN(parsed.getTime())?'—':new Intl.DateTimeFormat('fa-IR',{dateStyle:'medium',timeStyle:'short'}).format(parsed)};
+const icons:Record<string,string>={users:'♙',assignments:'▤',scripts:'▣',completed:'✓',incomplete:'◔',unstarted:'◷',engagement:'◴',events:'≋',active_exams:'◉',exam_results:'◎',absences:'!',profile_requests:'✎',sms_attention:'✉',teams:'▦',staff:'♙',personnel_files:'▤',payroll_records:'◈',attendance_records:'◷',asset_records:'▣',sales_records:'↗'};
+export function Overview({data,loading,onRefresh,onOpenPersonnel,detailKey,onOpenMember,onOpenScript}:{data:OverviewData|null;loading:boolean;onRefresh:()=>void;onOpenPersonnel?:()=>void;detailKey?:string;onOpenMember?:(id:number)=>void;onOpenScript?:(id:string)=>void}){
+ const detailsId=React.useId();
+ const [category,setCategory]=React.useState('all');
+ const [pageSize,setPageSize]=useMemberPageSize();React.useEffect(()=>setPage(1),[pageSize]);
+ const [status,setStatus]=React.useState('1');
+ const [active,setActive]=React.useState<string|null>(detailKey||'teams');const [search,setSearch]=React.useState('');const [query,setQuery]=React.useState('');const [page,setPage]=React.useState(1);const [details,setDetails]=React.useState<Details|null>(null);const [busy,setBusy]=React.useState(false);const [error,setError]=React.useState('');const [retry,setRetry]=React.useState(0);const hover=React.useRef<ReturnType<typeof setTimeout>|null>(null);
+ const sections=data?.sections||[];const selected=sections.find(s=>s.key===active);const groups=[...new Set(sections.map(s=>s.group))];
+ React.useEffect(()=>{if(category!=='all'&&!groups.includes(category))setCategory('all')},[data,category]);
+ React.useEffect(()=>{
+  if(!detailKey&&active&&data?.sections.length&&!data.sections.some(section=>section.key===active)) {
+   setActive(data.sections.find(section=>section.key==='users')?.key??data.sections[0].key);
+  }
+ },[data,active,detailKey]);
+ const cancelHover=()=>{if(hover.current)clearTimeout(hover.current);hover.current=null};
+ React.useEffect(()=>()=>cancelHover(),[]);
+ React.useEffect(()=>{const timer=setTimeout(()=>{setQuery(search.trim());setPage(1)},250);return()=>clearTimeout(timer)},[search]);
+ const choose=(key:string)=>{cancelHover();if(key===active)return;setActive(key);setSearch('');setQuery('');setPage(1);setDetails(null)};
+ React.useEffect(()=>{
+  setDetails(null);setError('');if(!selected){setBusy(false);return}const controller=new AbortController();setBusy(true);
+  const params=new URLSearchParams({section:selected.key,search:query,page:String(page),page_size:String(pageSize),active:status});
+  void fetch('/api/admin/dashboard/details/?'+params,{credentials:'include',signal:controller.signal}).then(async response=>{const result=await response.json();if(!response.ok)throw new Error(typeof result.detail==='string'?result.detail:'دریافت جزئیات انجام نشد.');if(!controller.signal.aborted)setDetails(result)}).catch(e=>{if(!controller.signal.aborted)setError(e instanceof TypeError?'ارتباط با سرور برقرار نشد. دوباره تلاش کنید.':e instanceof Error?e.message:'دریافت جزئیات انجام نشد.')}).finally(()=>{if(!controller.signal.aborted)setBusy(false)});
+  return()=>controller.abort();
+ },[active,status,query,page,pageSize,data?.generated_at,retry,selected?.key]);
+ return <section className={'ov-root'+(detailKey?' ov-detail-only':'')} dir="rtl" aria-label="مرکز پایش اتوماسیون" onKeyDown={e=>{if(!detailKey&&e.key==='Escape'){cancelHover();setActive(null)}}}>
+  <div className="ov-heading workspace-hero"><div><span className="eyebrow">مرکز پایش اتوماسیون</span><h2>آموزش، آزمون و پیگیری تیم</h2><p>برای دیدن خلاصه روی شاخص مکث کنید؛ برای جزئیات و ابزارهای کامل، آن را باز کنید.</p></div><div className="ov-update"><button type="button" className="refresh-button" disabled={loading} onClick={onRefresh}>↻ {loading?'در حال به‌روزرسانی…':'به‌روزرسانی'}</button>{data&&<small>آخرین دریافت: {date(data.generated_at)}</small>}</div></div>
+  {data&&!detailKey&&<nav className="ov-categories workspace-segments" aria-label="دسته‌بندی نمای کلی">{['all',...groups].map(group=><button type="button" key={group} aria-pressed={category===group} onClick={()=>{setCategory(group);const first=sections.find(s=>group==='all'||s.group===group);if(first)choose(first.key)}}>{group==='all'?'همه بخش‌ها':group}</button>)}</nav>}
+  {!data?<p role="status" className="ov-empty">{loading?'در حال دریافت نمای کلی…':'اطلاعات دریافت نشد. برای تلاش مجدد، به‌روزرسانی را انتخاب کنید.'}</p>:<div className="ov-layout">{!detailKey&&<div className="ov-metrics">{groups.filter(group=>category==='all'||group===category).map(group=><section key={group} aria-label={group}><h3>{group}</h3><div className="ov-card-grid">{sections.filter(s=>s.group===group).map(s=><a href={'#overview/'+s.key} key={s.key} className={'ov-card'+(active===s.key?' is-selected':'')} aria-controls={detailsId} onPointerMove={e=>{if(e.pointerType==='mouse'&&(e.movementX||e.movementY)){cancelHover();hover.current=setTimeout(()=>choose(s.key),220)}}} onPointerLeave={cancelHover} onFocus={()=>choose(s.key)} onClick={cancelHover}><span className="ov-card-label"><span className="ov-icon" aria-hidden="true">{icons[s.key]||'▦'}</span>{s.title}</span><strong>{s.unit==='seconds'?`${fa.format(Math.floor(s.value/3600))} ساعت و ${fa.format(Math.floor(s.value%3600/60))} دقیقه`:fa.format(s.value)}</strong><span className="ov-card-hint">{s.hint}</span><span className="ov-card-action">باز کردن صفحه و مدیریت ←</span></a>)}</div></section>)}</div>}
+  <section id={detailsId} className="ov-details" onPointerEnter={cancelHover} onFocusCapture={cancelHover} aria-label={selected?.title||'جزئیات شاخص'} aria-busy={busy}>
+   {!selected?<div className="ov-empty"><b>جزئیات هر بخش در اینجا نمایش داده می‌شود</b><p>با ماوس، لمس یا کلید Tab یکی از شاخص‌ها را انتخاب کنید.</p></div>:<><header className="ov-details-heading"><span className="ov-icon" aria-hidden="true">{icons[selected.key]}</span><div><small>{selected.group}</small><h3>{selected.title}</h3><p>{selected.hint}</p></div></header><label className="ov-search">جست‌وجو در این بخش<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={selected.key==='teams'?'نام تیم…':selected.key==='scripts'?'عنوان اسکریپت…':['users','assignments','completed','incomplete','unstarted','engagement'].includes(selected.key)?'نام فرد، تیم یا عنوان مسیر…':'نام فرد یا عنوان…'}/></label>
+   {['users','staff'].includes(selected.key)&&<MemberStatusFilter value={status} onChange={v=>{setStatus(v);setPage(1)}}/>}<div className="ov-result-summary" role="status" aria-live="polite">{busy?'در حال دریافت جزئیات…':error?'دریافت گزارش ناموفق بود':details?`${fa.format(details.count)} مورد${query?' مطابق جست‌وجو':''} · صفحه ${fa.format(details.page)} از ${fa.format(details.pages)}`:''}</div>
+   {error&&<div className="ov-error" role="alert"><p>{error}</p><button type="button" onClick={()=>setRetry(n=>n+1)}>تلاش دوباره</button></div>}
+   {!busy&&details&&<><div className="ov-results">{selected.key==='teams'?<OverviewTeams key={`${data?.generated_at}-${query}-${page}`} teams={details.results} unassigned={details.unassigned_count||0} onOpenMember={onOpenMember}/>:<>{details.results.map(row=><article className="ov-row" key={row.id} data-performance={row.performance}><div className="ov-row-heading"><div><h4>{row.title}</h4>{row.performance&&<span className="learning-performance-badge" data-performance={row.performance}>{({good:'عملکرد خوب',poor:'نیازمند بهبود',not_started:'اسکریپت شروع نشده',neutral:'در حال ارزیابی'} as Record<string,string>)[row.performance]}</span>}{row.subtitle&&<p>{row.subtitle}</p>}</div>{row.at&&<time dateTime={row.at}>{date(row.at)}</time>}</div>{row.person&&<div className="ov-person">{row.title!==row.person&&<b>{row.person}</b>}{row.phone&&<bdi dir="ltr">{row.phone}</bdi>}</div>}<dl>{row.fields.map((field,i)=><div key={i}><dt>{field.label}</dt><dd>{field.type==='date'?date(String(field.value)):typeof field.value==='number'?fa.format(field.value):field.value}</dd></div>)}</dl>{onOpenMember&&row.user_id&&<button type="button" className="ov-open-record" onClick={()=>onOpenMember(row.user_id!)}>باز کردن پرونده کامل و ابزارهای مدیریت ←</button>}{onOpenScript&&row.script_id&&<button type="button" className="ov-open-record" onClick={()=>onOpenScript(row.script_id!)}>منابع، مراحل، اعضا و تنظیمات این اسکریپت ←</button>}</article>)}{!details.results.length&&<p className="ov-empty">{query?'نتیجه‌ای پیدا نشد. عبارت جست‌وجو را تغییر دهید.':'موردی در این بخش ثبت نشده است.'}</p>}</>}</div>{selected.group==='پرسنل'&&onOpenPersonnel&&<button type="button" className="ov-personnel-link" onClick={onOpenPersonnel}>رفتن به مدیریت پرسنل و پرونده‌ها ←</button>}<MemberPagination size={pageSize} onSize={setPageSize} page={page} onPage={setPage} count={details.count} disabled={busy} label="جزئیات نمای کلی"/></>}
+   </>}
+  </section></div>}
+ </section>
+}

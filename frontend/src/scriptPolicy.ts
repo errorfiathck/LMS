@@ -1,0 +1,23 @@
+export const defaultScriptPolicy = {
+    daily_target_enabled: false,
+    daily_target_incremental: false,
+    daily_target_stage: 1,
+    daily_target_fine: 250,
+    daily_target_skip_holidays: false,
+    daily_target_skip_leave: true,
+    negative_marking: true,
+    negative_errors: 3,
+    negative_deduction: 1,
+    exam_time_percent: 0,
+    exam_fixed_minutes: null as number|null,
+    exam_minutes: {} as Record<string,number>,
+    break_minutes: 120,
+    include_new_stages: false,
+    allow_skip: true,
+    allow_defer: true,
+    allow_exam_resume: false,
+    failure_threshold: 2,
+    failure_fine: 500000,
+    absence_fine: 500000,
+};
+export type ScriptPolicy = typeof defaultScriptPolicy;
