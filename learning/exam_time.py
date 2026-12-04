@@ -91,8 +91,9 @@ def resource_times(assignment, progress, resource, exam_values=None):
 
 def assignment_times(assignment):
     exams=exam_totals(assignment)
-    interaction=page=0
+    interaction=page=content=0
     for row in assignment.progress.select_related('resource').exclude(resource__kind='collection'):
         active,present=resource_times(assignment,row,row.resource,exams)
         interaction+=active;page+=present
-    return {'engaged_seconds':interaction,'page_seconds':page}
+        if row.resource.kind not in ('test','quiz'):content+=active
+    return {'engaged_seconds':interaction,'page_seconds':page,'content_seconds':content,'exam_seconds':sum(exams.values())}

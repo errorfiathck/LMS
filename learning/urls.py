@@ -1,6 +1,11 @@
+from . import admin_absence_leave
+from . import attendance_schedule
+from . import absence_resolution
+from . import attendance_overview
 from . import fine_management
 from . import payroll_payments
 from . import payroll
+from . import payroll_settings
 from . import leave_rules
 from .attendance_holidays import holidays
 from .attendance_suspension import suspensions
@@ -13,6 +18,7 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 from . import attendance
 from . import penalties
+from .script_overview import overview as script_overview, recent_progress
 from . import member_bulk
 from . import admin_notifications, question_reports
 from . import passwords, views, otp, accounts, file_library, download_library, panel_preview, personnel, profiles, profile_requests, equipment
@@ -33,8 +39,10 @@ from . import training_time
 urlpatterns = [
  path("admin/personnel/payroll/<int:user_id>/fines/manage/",fine_management.manage),
  path("admin/personnel/payroll/<int:user_id>/payment/",payroll_payments.payment),
+ path("admin/personnel/payroll/<int:user_id>/payment/receipts/",payroll_payments.receipts),
  path("admin/personnel/payroll/<int:user_id>/payment/<str:document>/",payroll_payments.document),
  path("admin/personnel/payroll/<int:user_id>/months/",payroll.months),
+ path("admin/personnel/payroll/settings/",payroll_settings.settings_view),
  path("admin/personnel/payroll/",payroll.payroll),
  path("admin/personnel/payroll/<int:user_id>/",payroll.payroll),
  path("admin/scripts/<uuid:script_id>/members/<int:user_id>/settings/", member_settings),
@@ -58,12 +66,17 @@ urlpatterns = [
  path("admin/attendance/leave/settings/", leave_access.settings),
  path("admin/attendance/leave/people/", leave_access.people),
  path("leave/requests/", leave_requests.employee_requests),
+ path("admin/attendance/leave/record/", admin_absence_leave.record_leave),
  path("admin/attendance/leave/", leave_requests.management),
+ path("admin/attendance/overview/resolve/", absence_resolution.resolve),
+ path("admin/attendance/overview/review/", attendance_overview.review),
+ path("admin/attendance/overview/", attendance_overview.overview),
  path("admin/attendance/roster/", attendance_roster.roster),
  path("admin/attendance/mappings/", attendance_report.mappings),
  path("admin/attendance/recovery/", attendance_recovery.recovery),
  path("admin/attendance/", attendance_report.report),
  path("admin/attendance/people/<int:user_id>/settings/", attendance_report.personal_settings),
+ path("admin/attendance/date-hours/", attendance_schedule.settings),
  path("admin/attendance/policy/", attendance_report.policy_settings),
  path("admin/attendance/policy/exemptions/", attendance_report.penalty_exemptions),
  path("integrations/attendance/", attendance.intake),
@@ -157,6 +170,8 @@ urlpatterns = [
  path("admin/audit-logs/", views.AdminAuditLogList.as_view()),
  path("admin/audit-logs.csv", views.admin_audit_report),
  path("admin/script-recipients/", views.admin_script_recipients),
+ path("admin/scripts/overview/progress/",recent_progress),
+ path("admin/scripts/overview/", script_overview),
  path("admin/scripts/performance/", views.admin_script_performance),
  path("admin/scripts/", views.admin_scripts),
  path("admin/scripts/<uuid:script_id>/", views.admin_script_detail),

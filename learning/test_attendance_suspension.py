@@ -23,6 +23,14 @@ class SuspensionTests(TestCase):
         self.client.force_authenticate(self.admin)
         self.url = '/api/admin/attendance/leave/suspensions/'
 
+    def test_payroll_suspension_union_and_month_boundaries(self):
+        from .attendance_suspension import suspension_days
+        from datetime import date
+        AttendanceSuspension.objects.create(user=self.user,start_date=date(2026,11,1),end_date=date(2026,11,5))
+        AttendanceSuspension.objects.create(user=self.user,start_date=date(2026,11,4),end_date=date(2026,11,8))
+        self.assertEqual(suspension_days(self.user,date(2026,11,3),date(2026,11,7)),4)
+        self.assertEqual(suspension_days(self.user,date(2026,12,1),date(2027,1,1)),0)
+
     def suspend(self):
         with patch('learning.attendance_suspension.timezone.now', return_value=self.now):
             return self.client.post(self.url, {'user_id':self.user.pk,'note':'Unpaid leave'},format='json')

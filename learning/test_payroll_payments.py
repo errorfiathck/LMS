@@ -16,8 +16,14 @@ class PaymentRoomTests(TestCase):
   self.client=APIClient();self.client.force_authenticate(self.admin)
   self.url=f'/api/admin/personnel/payroll/{self.user.pk}/payment/?month=1405/09'
   self.payload={'revision':0,'worksheet_revision':1,'account_holder':'Test Person','bank_name':'Bank','iban':'IR160180000000147609313012'}
- def test_requires_saved_month(self):
-  self.assertEqual(self.client.get(self.url.replace('1405/09','1405/08')).status_code,404)
+ def test_previews_unsaved_month_without_issuing_payment(self):
+  url=self.url.replace('1405/09','1405/08')
+  response=self.client.get(url)
+  self.assertEqual(response.status_code,200,response.data)
+  self.assertEqual(response.data['payment_status'],'not_started')
+  self.assertFalse(response.data['issued'])
+  self.assertFalse(PayrollMonth.objects.filter(user=self.user,month='1405/08').exists())
+  self.assertEqual(self.client.post(url,self.payload,format='multipart').status_code,404)
   self.assertFalse(self.client.get(self.url).data['issued'])
  def test_save_snapshot_export_and_month_isolation(self):
   response=self.client.post(self.url,self.payload,format='multipart');self.assertEqual(response.status_code,200,response.data)
@@ -84,3 +90,17 @@ class PaymentRoomTests(TestCase):
    self.assertEqual(item['payment']['payment_status'],'completed')
    self.assertEqual(item['payment']['receipt']['url'],result.data['receipt']['url'])
    self.assertEqual(self.client.patch(f'/api/admin/personnel/payroll/{self.user.pk}/?month=1405/09',{'revision':1},format='json').status_code,409)
+ def test_completed_receipt_replacement_preserves_financial_snapshot(self):
+  from .models import AuditLog
+  with tempfile.TemporaryDirectory() as root,override_settings(VIDEO_ROOT=root):
+   initial=self.client.post(self.url,{**self.payload,'receipt':SimpleUploadedFile('old.pdf',b'%PDF-1.4\nold',content_type='application/pdf')},format='multipart').data
+   pay=PayrollPayment.objects.get();before=pay.snapshot;stamp=pay.completed_at
+   self.row.extra_bonus=999999;self.row.save()
+   replacement=self.client.post(self.url,{'revision':pay.revision,'worksheet_revision':1,'receipt':SimpleUploadedFile('new.pdf',b'%PDF-1.4\nnew',content_type='application/pdf')},format='multipart')
+   self.assertEqual(replacement.status_code,200,replacement.data)
+   pay.refresh_from_db();self.assertEqual(pay.snapshot,before);self.assertEqual(pay.completed_at,stamp)
+   self.assertNotEqual(initial['receipt']['url'],replacement.data['receipt']['url'])
+   self.assertEqual(pay.receipt['name'],'new.pdf')
+   self.assertTrue(AuditLog.objects.filter(action='payroll_receipt_replaced').exists())
+   self.assertEqual(self.client.post(self.url,{'revision':pay.revision,'worksheet_revision':1,'notes':'change'},format='multipart').status_code,409)
+   self.assertEqual(self.client.post(self.url,{'revision':1,'worksheet_revision':1,'receipt':SimpleUploadedFile('new.pdf',b'%PDF-1.4\nnew',content_type='application/pdf')},format='multipart').status_code,409)

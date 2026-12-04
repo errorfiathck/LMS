@@ -9,6 +9,7 @@ from .payroll_commission_corrections import correct_completed_commissions, recon
 from .profile_models import UserProfile
 from .personnel_models import AdminAccess,PersonnelRecord
 from .payroll import bounds
+from .payroll_compensation import prorated_rials
 
 class GeneratedPayslipTests(TestCase):
  def setUp(self):
@@ -95,7 +96,7 @@ class GeneratedPayslipTests(TestCase):
    amounts={r['key']:Decimal(r['amount']) for r in slip['benefits']}
    self.assertEqual(amounts['monthly_salary'],Decimal(data['snapshot']['effective_base_salary']))
    self.assertEqual(amounts['bonus'],Decimal(data['snapshot']['total_bonus']))
-   self.assertEqual(amounts['marriage'],5000000)
+   self.assertEqual(amounts['marriage'],prorated_rials(5000000,data['snapshot']['paid_days']))
    self.assertEqual(Decimal(slip['total_benefits'])-Decimal(slip['total_deductions']),Decimal(data['snapshot']['total_salary']))
    self.assertEqual(Decimal(slip['net']),Decimal(data['snapshot']['total_salary']))
    self.row.refresh_from_db();self.assertEqual(self.row.base_salary,21825550)
@@ -109,7 +110,7 @@ class GeneratedPayslipTests(TestCase):
   pay.receipt={'key':'private/kept.pdf','name':'kept.pdf','mime':'application/pdf'};pay.bank_name='بانک';pay.save()
   updated=self.generate(pay.revision);slip=updated['generated_payslip']['data']
   self.assertEqual(slip['father_name'],'نام پدر');self.assertEqual(slip['children_count'],2)
-  self.assertEqual(next(r['amount'] for r in slip['benefits'] if r['key']=='children'),'33251100')
+  self.assertEqual(Decimal(next(r['amount'] for r in slip['benefits'] if r['key']=='children')),prorated_rials(33251100,updated['snapshot']['paid_days']))
   self.assertEqual(updated['bank_name'],'');self.assertEqual(updated['receipt']['name'],'kept.pdf')
  def test_html_escaped_private_month_and_revision_guards(self):
   self.user.first_name='<script>alert(1)</script>';self.user.save()
@@ -121,7 +122,11 @@ class GeneratedPayslipTests(TestCase):
   self.assertIn("frame-ancestors 'self'",response['Content-Security-Policy'])
   self.assertIn('src="/assets/payslip-print-v1.js"',html)
   self.assertNotIn('addEventListener',html)
-  self.assertEqual(self.client.get(self.url+'generated/?month=1405/08').status_code,404)
+  for version in ('management','employee'):
+   preview=self.client.get(self.url+f'generated/?month=1405/08&version={version}')
+   self.assertContains(preview,'پیش‌نمایش')
+  self.assertNotContains(preview,'محل امضا و اثر انگشت')
+  self.assertFalse(PayrollMonth.objects.filter(user=self.user,month='1405/08').exists())
   self.assertEqual(self.client.post(self.url+'generate/?month=1405/09',{'revision':0,'worksheet_revision':2},format='json').status_code,409)
   reader=get_user_model().objects.create_user(username='slip-reader',is_staff=True);AdminAccess.objects.create(user=reader,grants={'payroll':'read'})
   self.client.force_authenticate(reader);self.assertEqual(self.client.get(data['generated_payslip']['url']).status_code,200)
@@ -229,12 +234,13 @@ class GeneratedPayslipTests(TestCase):
   management=simple_payslip(before['generated_payslip'],before)
   slip=employee_payslip(before['generated_payslip'],before)
   rows={r['key']:Decimal(r['amount']) for r in slip['simple_rows']}
-  self.assertEqual(rows['base'],166255500);self.assertEqual(rows['marriage'],5000000)
-  self.assertEqual(rows['children'],33251100)
+  self.assertEqual(rows['base'],166255500);self.assertEqual(rows['marriage'],prorated_rials(5000000,before['paid_days']))
+  self.assertEqual(rows['children'],prorated_rials(33251100,before['paid_days']))
   self.assertEqual(rows['subtotal']+rows.get('adjustment',0),rows['net'])
   self.assertEqual(rows['net'],Decimal(before['total_salary']))
   for count,expected in [(0,0),(1,16625550),(2,33251100),(5,33251100)]:
    changed=dict(before,children_count=count,marital_status='single')
+   del changed['child_allowance'],changed['marital_allowance']
    result={r['key']:Decimal(r['amount']) for r in employee_payslip({},changed)['simple_rows']}
    self.assertEqual(result['children'],expected);self.assertEqual(result['marriage'],0)
   response=self.client.get(self.url+'generated/?month=1405/09&version=employee')
@@ -259,14 +265,14 @@ class GeneratedPayslipTests(TestCase):
   url=data['generated_payslip']['url']
   draft=self.client.get(url+'&detailed=1').content.decode()
   self.assertIn('class="draft-notice"',draft)
-  self.assertIn('33,251,100',draft)
+  self.assertIn('21,059,030',draft)
   self.assertIn('simple-row marriage addition',draft)
   self.assertIn('simple-row unused_leave addition',draft)
   self.assertIn('simple-row shortfall deduction',draft)
   self.assertIn('ماه اول همکاری',draft)
   self.assertNotIn('محل امضا و اثر انگشت',draft)
   issued=self.client.get(url+'&issued=1').content.decode()
-  self.assertNotIn('33,251,100',issued)
+  self.assertNotIn('21,059,030',issued)
   self.assertNotIn('class="draft-notice"',issued)
   self.assertIn('محل امضا و اثر انگشت',issued)
   payment.refresh_from_db()
@@ -277,7 +283,7 @@ class GeneratedPayslipTests(TestCase):
   self.assertNotIn('33,251,100',completed)
   self.assertIn('محل امضا و اثر انگشت',completed)
  def test_employee_waived_insurance_offset_and_compact_labels(self):
-  self.row.ai_sales=200000000;self.row.save()
+  self.row.ai_sales=200000000;self.row.working_days_override=30;self.row.save()
   self.generate();pay=PayrollPayment.objects.get(worksheet=self.row)
   before=pay.snapshot.copy()
   response=self.client.get(self.url+'generated/?month=1405/09&version=employee')
@@ -289,6 +295,33 @@ class GeneratedPayslipTests(TestCase):
   self.assertContains(response,'size:A5 landscape')
   pay.refresh_from_db();self.assertEqual(pay.snapshot,before)
 
+ def test_staff_insurance_follows_monthly_policy_and_preserves_issued_net(self):
+  self.user.date_joined=bounds('1405/09')[1]
+  self.user.save(update_fields=['date_joined'])
+  self.row.working_days_override=15
+  self.row.save()
+  self.generate()
+  payment=PayrollPayment.objects.get(worksheet=self.row)
+  before=payment.snapshot
+  policy_url='/api/admin/personnel/payroll/settings/?month=1405/09'
+  values=self.client.get(policy_url).data['values']
+  url=self.url+'generated/?month=1405/09&version=employee'
+  first=self.client.patch(policy_url,{**values,'insurance':20000000,'revision':0},format='json')
+  self.assertEqual(first.status_code,200,first.data)
+  self.assertContains(self.client.get(url),"حق بیمه</span><b class='number'>10,000,000")
+  self.assertContains(self.client.get(url+'&issued=1'),"حق بیمه</span><b class='number'>8,000,000")
+  payment.refresh_from_db()
+  self.assertEqual(payment.snapshot,before)
+  payment.completed_at=timezone.now()
+  payment.save(update_fields=['completed_at'])
+  self.assertContains(self.client.get(url),"حق بیمه</span><b class='number'>8,000,000")
+  updated=self.client.patch(policy_url,{**values,'insurance':24000000,'revision':1,'apply_completed':True},format='json')
+  self.assertEqual(updated.status_code,200,updated.data)
+  self.assertContains(self.client.get(url),"حق بیمه</span><b class='number'>12,000,000")
+  payment.refresh_from_db()
+  self.assertEqual(Decimal(payment.snapshot['total_salary']),Decimal(before['total_salary']))
+  self.assertEqual(Decimal(payment.snapshot['insurance_deduction']),0)
+
  def test_employee_salary_advance_deduction_is_visible_without_mutating_net(self):
   self.generate();pay=PayrollPayment.objects.get(worksheet=self.row)
   pay.snapshot['salary_advance']='12500000';pay.save()
@@ -296,3 +329,20 @@ class GeneratedPayslipTests(TestCase):
   response=self.client.get(self.url+'generated/?month=1405/09&version=employee')
   self.assertContains(response,'مساعده');self.assertContains(response,'12,500,000')
   pay.refresh_from_db();self.assertEqual(pay.snapshot,before)
+
+ def test_employee_print_separates_commission_reward_and_reconciliation(self):
+  self.generate()
+  payment=PayrollPayment.objects.get(worksheet=self.row)
+  payment.snapshot.update(commission='12345678',extra_bonus='7654321',leave_bonus='3456789',
+                          insurance_waived=True,insurance_deduction='0',paid_days=30,
+                          calculation_policy={'insurance':15277885,'month_days':30})
+  payment.save(update_fields=['snapshot'])
+  before=payment.snapshot.copy()
+  page=self.client.get(self.url+'generated/?month=1405/09&version=employee&issued=1')
+  for label,amount in [('پورسانت فروش','12,345,678'),('پاداش مدیریت','26,388,995')]:
+   self.assertContains(page,f"{label}</span><b class='number'>{amount}</b>")
+  self.assertNotContains(page,'پاداش مرخصی استفاده‌نشده')
+  self.assertNotContains(page,'جبران حق بیمه')
+  self.assertContains(page,before['generated_payslip']['net_formatted'])
+  payment.refresh_from_db()
+  self.assertEqual(payment.snapshot,before)

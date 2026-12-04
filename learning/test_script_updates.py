@@ -52,6 +52,8 @@ class ScriptUpdateTests(TestCase):
   self.p.save(update_fields=['state'])
   key=str(uuid.uuid4())
   self.assertEqual(self.activity(self.step,action='quiz_start',attempt_id=key).status_code,200)
+  snapshot=QuizAttempt.objects.get(pk=key).questions
+  self.assertEqual(snapshot[0]['question'],old[0]['question'])
   replacement=[{'question':'Revised question','options':['Yes','No'],'answer_index':1,'pass_percent':75}]
   self.assertEqual(self.edit(quiz=replacement).status_code,200)
   self.a.refresh_from_db()
@@ -64,7 +66,7 @@ class ScriptUpdateTests(TestCase):
   result=self.c.post(url,{'action':'quiz_submit','attempt_id':key,'answers':[0],'content_revision':0},format='json')
   self.assertEqual(result.status_code,200,result.data)
   self.assertEqual(result.data['attempt']['score'],100)
-  self.assertEqual(QuizAttempt.objects.get(pk=key).questions,old)
+  self.assertEqual(QuizAttempt.objects.get(pk=key).questions,snapshot)
   self.a.refresh_from_db()
   self.assertEqual(pending(self.a),[str(self.step.pk)])
   self.assertEqual(self.c.get('/api/scripts/').data[0]['resources'][0]['quiz'][0]['question'],'Revised question')

@@ -24,6 +24,20 @@ def account_audit(user):
     return AuditLog.objects.filter(Q(actor=user)|Q(object_type='auth.User',object_id=str(user.pk))|Q(metadata__user=user.pk)|Q(metadata__from_user=user.pk)|Q(metadata__to_user=user.pk))
 
 
+def suspension_record(user):
+    if user.is_active:
+        return {'at': None, 'estimated': False}
+    events=AuditLog.objects.filter(object_type='auth.User', object_id=str(user.pk), action='account_updated').order_by('-created_at','-pk')
+    legacy=None
+    for event in events:
+        data=event.metadata or {}
+        if data.get('active_before') is True and data.get('active_after') is False:
+            return {'at': event.created_at, 'estimated': False}
+        if 'active_after' not in data and 'is_active' in data.get('changed_fields', []) and legacy is None:
+            legacy=event.created_at
+    return {'at': legacy, 'estimated': legacy is not None}
+
+
 def activity_rows(user, category='all', assignment=None, heartbeats=False, start=None, end=None):
     learning=ScriptActivityEvent.objects.filter(assignment__user=user)
     audit=account_audit(user)
@@ -79,7 +93,7 @@ def account_profile(request,pk):
     from .penalty_records import effective_penalty_amounts
     attempts=list(QuizAttempt.objects.filter(assignment__user=user).select_related('assignment__script','resource','penalty'))
     penalty_amounts=effective_penalty_amounts(q.penalty for q in attempts if q.penalty_id)
-    return Response({'user':AdminUserSerializer(user).data,'summary':{'assigned':len(scripts),'completed':sum(s['completed_percent']==100 and s['outcome']!='failed' for s in scripts),'failed':sum(s['outcome']=='failed' for s in scripts),
+    return Response({'suspension':suspension_record(user),'user':AdminUserSerializer(user).data,'summary':{'assigned':len(scripts),'completed':sum(s['completed_percent']==100 and s['outcome']!='failed' for s in scripts),'failed':sum(s['outcome']=='failed' for s in scripts),
         'penalty_tomans':sum(s['penalty']['amount_tomans'] for s in scripts if s['penalty']),'engaged_seconds':totals['engaged'] or 0,'page_seconds':totals['page'] or 0,'score':score,'rating':rating,
         'last_activity':max(times) if times else None,'activity_count':ScriptActivityEvent.objects.filter(assignment__user=user).count()+account_audit(user).count()},
         'quiz_attempts':[{**serialize_attempt(q,penalty_amounts),'script_title':q.assignment.script.title,'resource_title':q.resource.title,'resource_snapshot':q.resource_snapshot} for q in attempts],
@@ -148,6 +162,7 @@ def account_learning_path(request, pk, assignment_id):
         'resource_id': str(q.resource_id), 'title': q.resource.title,
         'pass_percent': pass_mark(q.questions), 'questions': attempt_questions(q) if q.finished_at and q.questions else None,
     } for q in attempts]
+
     timed_ids = {str(q.pk) for q in attempts}
     events = assignment.activity_events.filter(action__in=['quiz_passed', 'quiz_failed', 'skip']).select_related(
         'resource', 'resource__parent',

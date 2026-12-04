@@ -117,7 +117,7 @@ class ScriptRankingTests(TestCase):
         client.force_authenticate(admin)
         url = f'/api/admin/scripts/{script.pk}/ranking/members/{member.pk}/'
         response = client.get(url, secure=True)
-        self.assertEqual(response.data['time_totals'], {'engaged_seconds':62, 'page_seconds':135})
+        self.assertEqual(response.data['time_totals'], {'engaged_seconds':62, 'page_seconds':123})
         self.assertEqual(response.data['count'], 0)
         empty = client.get(f'/api/admin/scripts/{script.pk}/ranking/members/{admin.pk}/', secure=True)
         self.assertEqual(empty.data['time_totals']['engaged_seconds'], 999)

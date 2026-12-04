@@ -17,7 +17,7 @@ const labels = {
 };
 type Status = keyof typeof labels;
 type Member = {
-    performance?:string;assignment_id:string; user_id:number; name:string; phone:string; active:boolean; status:Status;
+    interaction_seconds:number;page_seconds:number;wasted_seconds:number;penalty_count:number;penalty_total:number;penalty_details:{reason:string;amount:number}[];stage_number:number;script_id?:string;script_title?:string;performance?:string;assignment_id:string; user_id:number; name:string; phone:string; active:boolean; status:Status;
     passed:number; exempted:number; total:number; next_test:string|null;
     current_stage:string;started_at:string|null;ended_at:string|null;active_days:number;average_page_seconds:number|null;average_engaged_seconds:number|null;average_score:number|null;highest_score:number|null;lowest_score:number|null;finished_attempts:number;failed_attempts:number;unanswered_questions:number;
     completed_stages:number; total_stages:number; outcome:string; assigned_at:string; last_activity:string|null;
@@ -27,7 +27,7 @@ const number = new Intl.NumberFormat('fa-IR');
 const date = new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',dateStyle:'medium',timeStyle:'short'});
 const stamp = (value:string|null)=>value?date.format(new Date(value)):'—';
 
-export function ScriptProgress({scriptId}:{scriptId:string}){
+export function ScriptProgress({scriptId,recent=false}:{scriptId:string;recent?:boolean}){
     const access=usePersonnelAccess();
     const [memberDetail,setMemberDetail]=React.useState<Member>();
     const [active,setActive]=React.useState('');
@@ -40,8 +40,8 @@ export function ScriptProgress({scriptId}:{scriptId:string}){
     const [status,setStatus] = React.useState('');
     const [registrationEnabled,setRegistrationEnabled]=React.useState(false);
     const [[registeredFrom,registeredTo],setRegisteredDates]=React.useState<[string,string]>(['','']);
-    const [dateField,setDateField] = React.useState('activity');
-    const [[start,end],setDates] = React.useState<[string,string]>(['','']);
+    const [dateField,setDateField] = React.useState(recent?'assigned':'activity');
+    const [[start,end],setDates] = React.useState<[string,string]>(()=>{if(!recent)return ['',''];const f=new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'});const d=(n:number)=>{const p=f.formatToParts(new Date(n));return ['year','month','day'].map(k=>p.find(v=>v.type===k)?.value).join('/')};return [d(Date.now()-10*86400000),d(Date.now())]});
     const [page,setPage] = React.useState(1);
     const [size,setSize] = useMemberPageSize();
     const [refresh,setRefresh] = React.useState(0);
@@ -50,7 +50,7 @@ export function ScriptProgress({scriptId}:{scriptId:string}){
     const [exporting,setExporting] = React.useState(false);
     const [exportError,setExportError] = React.useState('');
     const exportRequest = React.useRef<AbortController|null>(null);
-    const endpoint = `/api/admin/scripts/${scriptId}/progress/`;
+    const endpoint = scriptId==='all'?'/api/admin/scripts/overview/progress/':`/api/admin/scripts/${scriptId}/progress/`;
     const params = new URLSearchParams({search:query,status,date_field:dateField,start,end,active,outcome});
     if(registrationEnabled){if(registeredFrom)params.set('registered_from',registeredFrom);if(registeredTo)params.set('registered_to',registeredTo);}
     if(team)params.set('team',team);
@@ -123,14 +123,15 @@ export function ScriptProgress({scriptId}:{scriptId:string}){
         <header className="sx-panel-title">
             <div><h2 id="sm-progress-title">پیشرفت اعضا</h2><p className="sx-caption">وضعیت فعلی هر عضو و آزمون بعدی او در این اسکریپت</p></div>
             <div className="sm-actions">
-                <MemberBulkActions scriptId={scriptId} filters={filters} page={report?.page??1} pageSize={size}
+                {scriptId!=='all'&&<MemberBulkActions scriptId={scriptId} filters={filters} page={report?.page??1} pageSize={size}
                     count={report?.count??0} disabled={!report||search.trim()!==query}
-                    grants={access?.grants} onDone={()=>{}} filterSummary={filterSummary}/>
+                    grants={access?.grants} onDone={()=>{}} filterSummary={filterSummary}/>}
             <button type="button" className="sm-button accent" disabled={!report?.count||exporting||search.trim()!==query} onClick={()=>void download()}>
                 {exporting?'در حال دریافت…':'دریافت CSV نتایج فیلترشده'}
             </button>
             </div>
         </header>
+        <details className="so-progress-filters"><summary>فیلترهای بیشتر <span>جست‌وجو، وضعیت، تیم و تاریخ</span></summary>
         <div className="sm-progress-filters">
             <label className="sx-search">جست‌وجوی عضو<input type="search" placeholder="نام یا شماره تلفن" value={search} onChange={event=>setSearch(event.target.value)}/></label>
             <label className="sx-search">وضعیت آزمون‌ها<select value={status} onChange={event=>{setStatus(event.target.value);setPage(1)}}>
@@ -160,6 +161,7 @@ export function ScriptProgress({scriptId}:{scriptId:string}){
         <RegistrationDateFilter from={start} to={end} title="بازه زمانی گزارش" emptyLabel="بدون محدودیت زمانی"
             onApply={(from,to)=>{setDates([from,to]);setPage(1)}}/>
         <p className="sx-caption">بازه زمانی اعضای مشمول گزارش را مشخص می‌کند. پیشرفت نمایش‌داده‌شده، وضعیت فعلی آن‌هاست.</p>
+        </details>
         {exportError&&<p className="notice" role="alert">{exportError}</p>}
         {error?<div className="notice" role="alert">{error} <button type="button" className="sm-button" onClick={()=>setRefresh(value=>value+1)}>تلاش دوباره</button></div>:
             !report?<p role="status">در حال دریافت گزارش پیشرفت…</p>:<>
@@ -172,7 +174,7 @@ export function ScriptProgress({scriptId}:{scriptId:string}){
                 <span>{number.format(report.count)} عضو در نتایج</span>
             </div>
             {report.results.length?<div className="sm-list-scroll"><table className="sm-member-table" aria-label="پیشرفت اعضای اسکریپت">
-                <caption>راهنما: سبز · تکمیل یا میانگین نمره حداقل ۷۵٪؛ قرمز · میانگین کمتر از ۷۵٪ یا مسیر ناموفق؛ زرد · بدون شروع آموزش. این رنگ‌ها صرفاً گزارش هستند.</caption><thead><tr>{['عضو','وضعیت دقیق آزمون‌ها','آزمون بعدی','مرحله فعلی و پیشرفت','شروع و پایان مسیر','میانگین روزانه حضور و تعامل','نمرات آزمون‌ها','آخرین فعالیت'].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
+                <caption>راهنما: سبز · تکمیل یا میانگین نمره حداقل ۷۵٪؛ قرمز · میانگین کمتر از ۷۵٪ یا مسیر ناموفق؛ زرد · بدون شروع آموزش. این رنگ‌ها صرفاً گزارش هستند.</caption><thead><tr>{['عضو','وضعیت دقیق آزمون‌ها','آزمون بعدی','مرحله فعلی و پیشرفت','تعامل / حضور / اتلاف وقت','جرایم','شروع و پایان مسیر','میانگین روزانه حضور و تعامل','نمرات آزمون‌ها','آخرین فعالیت'].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
                 <tbody>{report.results.map(member=><tr key={member.assignment_id} data-performance={member.performance}>
                     <td data-label="عضو">
                         <button type="button" className="sm-member-link" aria-haspopup="dialog" onClick={()=>setMemberDetail(member)}>
@@ -180,7 +182,7 @@ export function ScriptProgress({scriptId}:{scriptId:string}){
                             <span><strong>{member.name}</strong><small><bdi>{member.phone}</bdi>{!member.active&&' · پایان همکاری'}</small></span>
                             <span className="sm-member-arrow" aria-hidden="true">‹</span>
                         </button>
-                        <span className="learning-performance-badge" data-performance={member.performance}>{({good:'عملکرد خوب',poor:'نیازمند بهبود',not_started:'اسکریپت شروع نشده',neutral:'در حال ارزیابی'} as Record<string,string>)[member.performance||'neutral']}</span><MemberScriptSettingsButton scriptId={scriptId} userId={member.user_id}/>
+                        <span className="learning-performance-badge" data-performance={member.performance}>{({good:'عملکرد خوب',poor:'نیازمند بهبود',not_started:'اسکریپت شروع نشده',neutral:'در حال ارزیابی'} as Record<string,string>)[member.performance||'neutral']}</span><MemberScriptSettingsButton scriptId={member.script_id||scriptId} userId={member.user_id}/>
                     </td>
                     <td data-label="آزمون‌ها">
                         <span className="sm-list-status" data-status={member.status}>{labels[member.status]}</span>
@@ -188,10 +190,10 @@ export function ScriptProgress({scriptId}:{scriptId:string}){
                     </td>
                     <td data-label="آزمون بعدی">{member.next_test||<span className="sm-list-muted">—</span>}</td>
                     <td data-label="پیشرفت مراحل">
-                        <strong>{member.current_stage}</strong><small>{number.format(member.completed_stages)} از {number.format(member.total_stages)}</small>
+                        {member.script_title&&<small>{member.script_title}</small>}<strong>{number.format(member.stage_number)} · {member.current_stage}</strong><small>{number.format(member.completed_stages)} از {number.format(member.total_stages)}</small>
                         {member.total_stages>0&&<progress className="sm-list-meter" aria-label={`پیشرفت مراحل ${member.name}`} value={Math.min(member.completed_stages,member.total_stages)} max={member.total_stages}/>}
                     </td>
-                    <td data-label="شروع و پایان">{stamp(member.started_at)}<small>پایان · {stamp(member.ended_at)}</small></td>
+                    <td data-label="زمان‌ها"><strong>{number.format(Math.round(member.interaction_seconds/60))} دقیقه تعامل</strong><small>{number.format(Math.round(member.page_seconds/60))} دقیقه حضور</small><small>{number.format(Math.round(member.wasted_seconds/60))} دقیقه اتلاف وقت</small></td><td data-label="جرایم"><strong>{number.format(member.penalty_count)} مورد</strong><details title={member.penalty_details.map(p=>p.reason+': '+number.format(p.amount)+' تومان').join('\n')}><summary>{number.format(member.penalty_total)} تومان</summary>{member.penalty_details.map((p,i)=><p key={i}>{p.reason} · {number.format(p.amount)} تومان</p>)}</details></td><td data-label="شروع و پایان">{stamp(member.started_at)}<small>پایان · {stamp(member.ended_at)}</small></td>
                     <td data-label="میانگین روزانه"><strong>{member.average_page_seconds==null?'—':number.format(Math.round(member.average_page_seconds/60))+' دقیقه حضور'}</strong><small>{member.average_engaged_seconds==null?'—':number.format(Math.round(member.average_engaged_seconds/60))+' دقیقه تعامل'}</small><small>{number.format(member.active_days)} روز مشارکت · زمان تأییدشده</small></td>
                     <td data-label="نمرات"><strong>{member.average_score==null?'—':number.format(member.average_score)+'٪ میانگین'}</strong><small>بیشترین {member.highest_score==null?'—':number.format(member.highest_score)+'٪'} · کمترین {member.lowest_score==null?'—':number.format(member.lowest_score)+'٪'}</small><small>{number.format(member.finished_attempts)} تلاش · {number.format(member.failed_attempts)} مردودی · {number.format(member.unanswered_questions)} بی‌پاسخ</small></td>
                     <td data-label="فعالیت"><small>آخرین فعالیت</small>{stamp(member.last_activity)}<small>تخصیص · {stamp(member.assigned_at)}</small></td>
@@ -199,6 +201,6 @@ export function ScriptProgress({scriptId}:{scriptId:string}){
             </table></div>:<p className="sm-list-empty" role="status">عضوی با این فیلترها پیدا نشد.</p>}
             <MemberPagination size={size} onSize={setSize} page={report.page} onPage={setPage} count={report.count} label="پیشرفت اعضا"/>
         </>}
-        {memberDetail&&<MemberProgressDetail key={memberDetail.assignment_id} scriptId={scriptId} member={memberDetail} onClose={()=>setMemberDetail(undefined)}/>}
+        {memberDetail&&<MemberProgressDetail key={memberDetail.assignment_id} scriptId={memberDetail.script_id||scriptId} member={memberDetail} onClose={()=>setMemberDetail(undefined)}/>}
     </section>;
 }

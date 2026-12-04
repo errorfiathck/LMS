@@ -156,3 +156,55 @@ class PaymentStatusTests(TestCase):
                        pay.snapshot['generated_payslip']['net_formatted'])
   self.row.refresh_from_db()
   self.assertEqual(self.row.ai_sales,24500000)
+
+ def test_paid_leave_and_shortfall_reissue_and_reset(self):
+  from decimal import Decimal
+  pay=PayrollPayment.objects.get(worksheet=self.row)
+  pay.receipt={'key':'kept','name':'receipt.pdf'}
+  pay.save()
+  self.assertEqual(self.action('complete',1).status_code,200)
+  pay.refresh_from_db()
+  before=pay.snapshot
+  completed_at=pay.completed_at
+  endpoint=self.base.replace('payment/','')+'?month=1405/09&currency=rial'
+  payload={'payment_revision':pay.revision,'reason':'Attendance correction',
+           'leave_taken_override_minutes':136,'work_shortfall_minutes':134}
+  response=self.client.patch(endpoint,{'paid_adjustment':payload},format='json')
+  self.assertEqual(response.status_code,200,response.data)
+  self.assertEqual(response.data['used_leave_billed_minutes'],150)
+  self.assertEqual(response.data['work_shortfall_billed_minutes'],120)
+  self.assertEqual(Decimal(response.data['work_shortfall_deduction']),1815000)
+  pay.refresh_from_db()
+  snapshot=pay.snapshot
+  expected=Decimal(before['total_salary'])-Decimal('1721875')-Decimal('1815000')
+  self.assertEqual(Decimal(snapshot['total_salary']),expected)
+  self.assertEqual(Decimal(snapshot['generated_payslip']['net']),expected)
+  self.assertEqual(pay.receipt['key'],'kept')
+  self.assertEqual(pay.completed_at,completed_at)
+  self.assertEqual(self.client.patch(endpoint,{'paid_adjustment':payload},format='json').status_code,409)
+  self.row.refresh_from_db()
+  self.assertIsNone(self.row.leave_taken_override_minutes)
+  self.assertEqual(self.row.work_shortfall_minutes,0)
+  reset={'payment_revision':pay.revision,'reason':'Restore automatic leave',
+         'leave_taken_override_minutes':None,'work_shortfall_minutes':0}
+  response=self.client.patch(endpoint,{'paid_adjustment':reset},format='json')
+  self.assertEqual(response.status_code,200,response.data)
+  self.assertIsNone(response.data['leave_taken_override_minutes'])
+  self.assertEqual(Decimal(response.data['total_salary']),Decimal(before['total_salary']))
+
+ def test_unpaid_leave_amount_overrides_accept_exact_rials_and_can_reset(self):
+  from decimal import Decimal
+  endpoint=self.base.replace('payment/','')+'?month=1405/09&currency=rial'
+  before=self.client.get(endpoint).data
+  response=self.client.patch(endpoint,{'revision':1,'leave_bonus_override_rials':3595760,
+                                      'shortfall_override_rials':1255},format='json')
+  self.assertEqual(response.status_code,200,response.data)
+  self.assertEqual(Decimal(response.data['leave_bonus']),3595760)
+  self.assertEqual(Decimal(response.data['work_shortfall_deduction']),1255)
+  for version in ('management','employee'):
+   slip=self.client.get(self.base+'generated/?month=1405/09&version='+version)
+   self.assertContains(slip,'1,255')
+  response=self.client.patch(endpoint,{'revision':2,'leave_bonus_override_rials':None,
+                                      'shortfall_override_rials':None},format='json')
+  self.assertEqual(response.status_code,200,response.data)
+  self.assertEqual(Decimal(response.data['total_salary']),Decimal(before['total_salary']))

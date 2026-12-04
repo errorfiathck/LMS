@@ -24,7 +24,7 @@ def serialize(row):
     return {
         'id': row.pk, 'user_id': row.user_id,
         'name': row.user.get_full_name() or row.user.username,
-        'phone': row.user.username, 'start_date': row.start_date, 'note': row.note,
+        'phone': row.user.username, 'start_date': row.start_date, 'end_date':row.end_date,'days':max(0,((row.end_date or timezone.now().astimezone(TZ).date())-row.start_date).days+1), 'note': row.note,
     }
 
 
@@ -33,7 +33,9 @@ def serialize(row):
 def suspensions(request):
     require(request, 'attendance', request.method != 'GET')
     if request.method == 'GET':
-        rows = AttendanceSuspension.objects.filter(end_date__isnull=True).select_related('user').order_by('user__first_name', 'pk')
+        rows = AttendanceSuspension.objects.all() if request.query_params.get('history')=='1' else AttendanceSuspension.objects.filter(end_date__isnull=True)
+        if request.query_params.get('user_id'):rows=rows.filter(user_id=request.query_params['user_id'])
+        rows=rows.select_related('user').order_by('-start_date','-pk')
         return Response({'results': [serialize(row) for row in rows]}, headers={'Cache-Control':'private, no-store'})
 
     class Input(serializers.Serializer):
@@ -64,3 +66,16 @@ def suspensions(request):
             row.save(update_fields=['end_date'])
             audit(request, 'attendance_resumed', row, {'user':user.pk, 'end_date':str(today)})
     return Response(status=204)
+
+
+def suspension_days(user,start,end):
+    """Union of inclusive suspension dates, clipped to employment and month."""
+    from datetime import timedelta
+    days=set()
+    rows=AttendanceSuspension.objects.filter(user=user,start_date__lt=end).filter(Q(end_date__isnull=True)|Q(end_date__gte=start))
+    for row in rows:
+        day=max(start,row.start_date)
+        last=min(end-timedelta(days=1),row.end_date or end-timedelta(days=1))
+        while day<=last:
+            days.add(day);day+=timedelta(days=1)
+    return len(days)

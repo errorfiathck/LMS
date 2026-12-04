@@ -57,14 +57,17 @@ def validate_approval(policy, user, start, end, minutes, exclude=None):
     if rules['blocked']:
         raise PermissionDenied('ثبت مرخصی در این بازه مجاز نیست: '+'، '.join(rules['blocked']))
     day = start.astimezone(TZ).date()
+    from .leave_policy import capacity
+    if not capacity(policy,user.pk,day,exclude):
+        raise serializers.ValidationError('ظرفیت مرخصی روزانه تیم تکمیل شده است.')
     lo, hi = month_bounds(day)
     others = Record.objects.filter(user=user, kind='leave', status='approved',
         archived_at__isnull=True).exclude(pk=exclude)
     if others.filter(occurred_at__lt=end, ended_at__gt=start).exists():
         raise serializers.ValidationError('این بازه با مرخصی تأییدشده دیگری تداخل دارد.')
     used = used_leave_minutes(others.filter(occurred_at__gte=lo, occurred_at__lt=hi).select_related('user'))
-    if used + minutes > LIMIT:
-        raise serializers.ValidationError('تأیید این درخواست از سهمیه ۲۰ ساعت ماه عبور می‌کند.')
+    if used + minutes > __import__('learning.leave_policy',fromlist=['options']).options(policy)['monthly_minutes']:
+        raise serializers.ValidationError('تأیید این درخواست از سهمیه تنظیم‌شده ماه عبور می‌کند.')
 
 
 LIMIT = 1200
@@ -132,8 +135,10 @@ def allowance(user, day):
     planned = approved_rows.aggregate(total=Sum('minutes'))['total'] or 0
     approved = used_leave_minutes(approved_rows)
     pending = rows.filter(status='pending').aggregate(total=Sum('minutes'))['total'] or 0
-    return {'limit_minutes': LIMIT, 'used_minutes': approved, 'pending_minutes': pending,
-            'remaining_minutes': max(0, LIMIT-approved-pending), 'credited_minutes': planned-approved}
+    from .leave_policy import options
+    limit=options(current_policy())['monthly_minutes']
+    return {'limit_minutes': limit, 'used_minutes': approved, 'pending_minutes': pending,
+            'remaining_minutes': max(0, limit-approved-pending), 'credited_minutes': planned-approved}
 
 
 def serialize(record, usage_cache=None):
@@ -148,6 +153,7 @@ def serialize(record, usage_cache=None):
 
 class LeaveInput(serializers.Serializer):
     sos = serializers.BooleanField(default=False)
+    accept_sos_fee = serializers.BooleanField(default=False)
     day = serializers.DateField()
     start_time = serializers.TimeField(input_formats=['%H:%M'], required=False)
     end_time = serializers.TimeField(input_formats=['%H:%M'], required=False)
@@ -191,13 +197,16 @@ def employee_requests(request):
             access = eligibility(user, policy, values['minutes'],sos=values['sos'])
             if not access['allowed']:
                 return Response({'detail':' '.join(access['reasons']),'eligibility':access},status=403)
+            from .leave_policy import options,capacity
+            config=options(policy)
             minutes = values['minutes']
-            if minutes > allowance(user, values['day'])['remaining_minutes']:
-                raise serializers.ValidationError('سهمیه ۲۰ ساعت مرخصی این ماه تکمیل شده یا برای درخواست‌های در انتظار رزرو شده است.')
-            shift = datetime.combine(values['day'], policy.start_time, TZ)
+            if minutes > allowance(user, values['day'])['remaining_minutes'] and not (values['sos'] and config['sos_exceed_allowance']):
+                raise serializers.ValidationError('سهمیه مرخصی این ماه تکمیل شده یا برای درخواست‌های در انتظار رزرو شده است.')
+            from .attendance_schedule import hours
+            shift = datetime.combine(values['day'], hours(policy,values['day'])[0], TZ)
             start = datetime.combine(values['day'], values['start_time'], TZ) if 'start_time' in values else shift
             end = start + timedelta(minutes=minutes)
-            if start < shift or end > shift + timedelta(hours=8):
+            if start < shift or end > datetime.combine(values['day'],hours(policy,values['day'])[1],TZ):
                 raise serializers.ValidationError('بازه مرخصی باید در شیفت ۸ ساعته باشد.')
             from .leave_rules import request_rules
             rules = request_rules(user,start,end)
@@ -210,6 +219,14 @@ def employee_requests(request):
                 raise serializers.ValidationError('این درخواست نیازمند بررسی مدیر است و امکان SOS ندارد.')
             if values['sos'] and not sos_balance(user,values['day'],policy)['remaining']:
                 raise serializers.ValidationError('اعتبار SOS این ماه تمام شده است.')
+            if not (values['sos'] and config['sos_exempt_capacity']) and not capacity(policy,user.pk,values['day']):
+                raise serializers.ValidationError('ظرفیت مرخصی روزانه تیم شما تکمیل شده است.')
+            fee=0
+            if values['sos']:
+                used=sos_balance(user,values['day'],policy)['used']
+                fee=config['sos_repeat_fee_rials'] if used else config['sos_first_fee_rials'] if allowance(user,values['day'])['remaining_minutes']==0 else 0
+                if fee and not values['accept_sos_fee']:
+                    return Response({'detail':f'این مرخصی اضطراری با کسر {fee:,} ریال ثبت می‌شود. تأیید هزینه الزامی است.'},status=400)
             automatic = values['sos'] or not rules['manual'] and not access['requires_manager'] and policy.leave_auto_approve and auto_capacity_available(policy, user.pk, values['day'])
             record = Record.objects.create(user=user, kind='leave', title='درخواست مرخصی ساعتی',
                 occurred_at=start, ended_at=end, minutes=minutes, status='approved' if automatic else 'pending',
@@ -222,6 +239,9 @@ def employee_requests(request):
             if not automatic:
                 from .leave_notifications import notify_leave_review
                 notify_leave_review(record, policy)
+            if fee:
+                penalty=Record.objects.create(user=user,kind='penalty',title='کسر حقوق مرخصی اضطراری SOS',occurred_at=start,amount_minor=fee*10,status='approved',source='leave_sos',reference=str(record.pk),details='هزینه SOS با تأیید کارمند؛ طبق سیاست زمان ثبت درخواست')
+                audit(request,'leave_sos_fee_recorded',penalty,{'leave_id':str(record.pk),'amount_rials':fee})
             if values['sos']:
                 audit(request,'leave_sos_used',record,{'user_id':user.pk,'month':str(month_bounds(values['day'])[0])})
             audit(request, 'leave_requested', record, {'minutes':minutes})
@@ -239,7 +259,8 @@ def employee_panel(user, params):
     rows = Record.objects.filter(user=user, kind='leave', archived_at__isnull=True).select_related('user')
     from .leave_access import eligibility
     usage_cache={}
-    return {'sos_eligibility':eligibility(user,current_policy(),sos=True),'sos':sos_balance(user,day,current_policy()),'eligibility':eligibility(user,current_policy()),'allowance':allowance(user, day), 'start_time':current_policy().start_time.strftime('%H:%M'),
+    from .leave_policy import options
+    return {'leave_options':options(current_policy()),'sos_eligibility':eligibility(user,current_policy(),sos=True),'sos':sos_balance(user,day,current_policy()),'eligibility':eligibility(user,current_policy()),'allowance':allowance(user, day), 'start_time':current_policy().start_time.strftime('%H:%M'),
                      'results':[serialize(row,usage_cache) for row in rows[:100]]}
 
 

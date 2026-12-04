@@ -6,7 +6,7 @@ from django.db import transaction
 from .models import AuditLog, PayrollPayment
 from .payroll import bounds, details
 from .payroll_compensation import (
-    BASE_SALARY_RIALS, BASE_SALARY_TOMANS, MARRIAGE_ALLOWANCE_RIALS,
+    BASE_SALARY_RIALS, BASE_SALARY_TOMANS, family_allowance_rials,
     effective_base_salary, prorated_rials, sales_compensation,
 )
 from .payroll_payslips import build_payslip, formatted
@@ -48,11 +48,12 @@ def reconcile_legacy_rates(*, expected_count=None, apply=False):
             )
         insurance = amount(before, 'insurance_deduction') if 'insurance_deduction' in overrides else Decimal(str(policy['insurance_deduction']))
         marital_status = before.get('marital_status', current['marital_status'])
-        marriage = Decimal(MARRIAGE_ALLOWANCE_RIALS if marital_status == 'married' else 0)
+        children = before.get('children_count', current['children_count'])
+        family = family_allowance_rials(marital_status, children, paid_days)
         changes = {
             'base_salary': configured, 'effective_base_salary': base,
             'insurance_deduction': insurance, 'employer_insurance': Decimal(str(policy['employer_insurance'])),
-            'marital_allowance': marriage, 'marital_allowance_adjustment': Decimal(0),
+            **family, 'marital_allowance_adjustment': Decimal(0),
         }
         reset_row_base = legacy_default and row.base_salary == PREVIOUS_BASE_RIALS // 10
         if not (reset_row_base or any(amount(before, k) != v for k, v in changes.items())
@@ -60,8 +61,8 @@ def reconcile_legacy_rates(*, expected_count=None, apply=False):
             continue
         after = {**before, **{key: str(value) for key, value in changes.items()}}
         after.update(first_month=first_month, paid_days=paid_days, prorated=prorated,
-                     marital_status=marital_status, insurance_waived=policy['insurance_waived'])
-        adjusted_base = base + marriage + amount(before, 'child_allowance')
+                     marital_status=marital_status, children_count=children, insurance_waived=policy['insurance_waived'])
+        adjusted_base = base + family['marital_allowance'] + family['child_allowance']
         net = adjusted_base + amount(before, 'total_bonus') - insurance - amount(before, 'penalties') - amount(before, 'work_shortfall_deduction')
         after['adjusted_base_salary'] = str(adjusted_base)
         after['total_salary'] = after['preliminary_balance'] = str(net)

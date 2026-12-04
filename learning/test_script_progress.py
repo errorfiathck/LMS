@@ -12,6 +12,15 @@ from .personnel_models import AdminAccess
 
 
 class ScriptProgressTests(TestCase):
+    def test_overview_and_combined_progress(self):
+        r=self.client.get('/api/admin/scripts/overview/')
+        self.assertEqual(r.status_code,200,r.data)
+        r=self.client.get('/api/admin/scripts/overview/progress/')
+        self.assertEqual(r.status_code,200,r.data)
+        for row in r.data['results']:
+            self.assertIn('penalty_total',row)
+            self.assertIn('script_id',row)
+
     def setUp(self):
         users = get_user_model()
         self.admin = users.objects.create_user(username='training', is_staff=True)

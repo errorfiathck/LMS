@@ -7,6 +7,8 @@ from .models import AuditLog
 from .payroll import RewardInput
 from .payroll_compensation import effective_base_salary, prorated_rials, sales_compensation
 from .payroll_payslips import build_payslip, formatted
+from .payroll_time import (prorated_leave_minutes, rounded_payroll_minutes,
+                           unused_leave_bonus_rials, unused_leave_rate_rials)
 
 
 SALES_FIELDS = ('ai_sales', 'trading_sales')
@@ -23,6 +25,8 @@ ADJUSTABLE_AMOUNTS = {
 class PaidAdjustmentInput(serializers.Serializer):
     payment_revision = serializers.IntegerField(min_value=0)
     reason = serializers.CharField(max_length=1000)
+    leave_taken_override_minutes = serializers.IntegerField(min_value=0, max_value=44640, required=False, allow_null=True)
+    work_shortfall_minutes = serializers.IntegerField(min_value=0, max_value=44640, required=False)
     rewards = RewardInput(many=True, required=False, max_length=100)
     bonus_title = serializers.CharField(max_length=200, required=False)
     bonus_amount = serializers.IntegerField(min_value=1, max_value=10000000000000, required=False)
@@ -48,10 +52,13 @@ class PaidAdjustmentInput(serializers.Serializer):
             raise serializers.ValidationError('فهرست پاداش و پاداش جداگانه را هم‌زمان ارسال نکنید.')
         if ('bonus_title' in data) != ('bonus_amount' in data):
             raise serializers.ValidationError('عنوان و مبلغ پاداش را با هم وارد کنید.')
+        for minutes, amount in [('leave_taken_override_minutes', 'leave_bonus'), ('work_shortfall_minutes', 'work_shortfall_deduction')]:
+            if minutes in data and amount in data:
+                raise serializers.ValidationError('برای هر مورد، دقیقه یا مبلغ را جداگانه اصلاح کنید.')
         return data
 
 
-def adjust_paid_snapshot(payment, data, actor, *, first_month=False):
+def adjust_paid_snapshot(payment, data, actor, *, first_month=False, automatic_leave_minutes=0):
     before = payment.snapshot
     if not {'total_salary', 'total_bonus', 'generated_payslip'} <= before.keys():
         raise serializers.ValidationError('فیش صادرشده برای اصلاح در دسترس نیست.')
@@ -71,9 +78,10 @@ def adjust_paid_snapshot(payment, data, actor, *, first_month=False):
         previous_sales = Decimal(str(before['total_sales']))
         after['total_sales'] = str(total_sales)
         first_month = before.get('first_month', first_month)
+        rules = before.get('calculation_policy', {})
         paid_days = before.get('paid_days', 30)
-        previous_policy = sales_compensation(previous_sales, currency='rial', first_month=first_month, paid_days=paid_days)
-        policy = sales_compensation(total_sales, currency='rial', first_month=first_month, paid_days=paid_days)
+        previous_policy = sales_compensation(previous_sales, currency='rial', first_month=first_month, paid_days=paid_days, policy=rules)
+        policy = sales_compensation(total_sales, currency='rial', first_month=first_month, paid_days=paid_days, policy=rules)
         after['commission_band'] = policy['commission_band']
         after['employer_insurance'] = policy['employer_insurance']
         after['insurance_waived'] = policy['insurance_waived']
@@ -83,13 +91,59 @@ def adjust_paid_snapshot(payment, data, actor, *, first_month=False):
         if 'insurance_deduction' not in overrides and previous_policy['insurance_deduction'] != policy['insurance_deduction']:
             automatic['insurance_deduction'] = Decimal(str(policy['insurance_deduction']))
         configured_base = Decimal(str(before['base_salary']))
-        old_base = effective_base_salary(configured_base, previous_sales, currency='rial', first_month=first_month)
-        new_base = effective_base_salary(configured_base, total_sales, currency='rial', first_month=first_month)
+        old_base = effective_base_salary(configured_base, previous_sales, currency='rial', first_month=first_month, policy=rules)
+        new_base = effective_base_salary(configured_base, total_sales, currency='rial', first_month=first_month, policy=rules)
         if 'effective_base_salary' not in overrides and new_base != old_base:
             automatic['effective_base_salary'] = prorated_rials(
                 new_base + Decimal(str(before.get('seniority_allowance', 0))),
-                paid_days if first_month or before.get('prorated') else 30,
+                paid_days if first_month or before.get('prorated') else rules.get('month_days', 30),
+                rules.get('month_days', 30),
             )
+    rules = before.get('calculation_policy', {})
+    if 'leave_taken_override_minutes' in data:
+        if after.pop('leave_bonus_override_rials', None) is not None:
+            changed['leave_bonus_override_rials'] = None
+        manual = data['leave_taken_override_minutes']
+        approved = before.get('automatic_used_leave_minutes', automatic_leave_minutes)
+        used = approved if manual is None else manual
+        billed = rounded_payroll_minutes(used)
+        allowance = before.get('effective_leave_allowance_minutes')
+        if allowance is None:
+            month_days = rules.get('month_days', 30)
+            allowance = prorated_leave_minutes(before.get('leave_allowance_minutes', rules.get('leave_minutes', 1200)),
+                                               before.get('paid_days', month_days), month_days)
+        rate = before.get('leave_hourly_rate_rials')
+        if rate is None:
+            rate = unused_leave_rate_rials(before.get('marital_status'), before.get('children_count', 0), rules)
+        remaining = max(0, allowance - billed)
+        leave = {
+            'leave_taken_override_minutes': manual, 'automatic_used_leave_minutes': approved,
+            'leave_override_reason': data['reason'] if manual is not None else '',
+            'leave_calculation_mode': 'automatic' if manual is None else 'manual',
+            'used_leave_minutes': used, 'used_leave_billed_minutes': billed,
+            'effective_leave_allowance_minutes': allowance, 'unused_leave_minutes': remaining,
+            'leave_hourly_rate_rials': str(rate),
+        }
+        after.update(leave)
+        changed.update({key: value for key, value in leave.items() if before.get(key) != value})
+        automatic['leave_bonus'] = unused_leave_bonus_rials(remaining, Decimal(rate))
+        if 'leave_bonus' in overrides:
+            overrides.remove('leave_bonus')
+            changed['leave_bonus_calculation'] = 'automatic'
+    if 'work_shortfall_minutes' in data:
+        if after.pop('shortfall_override_rials', None) is not None:
+            changed['shortfall_override_rials'] = None
+        minutes = data['work_shortfall_minutes']
+        billed = rounded_payroll_minutes(minutes)
+        shortfall = {'work_shortfall_minutes': minutes, 'work_shortfall_billed_minutes': billed}
+        after.update(shortfall)
+        changed.update({key: value for key, value in shortfall.items() if before.get(key) != value})
+        automatic['work_shortfall_deduction'] = (
+            Decimal(billed) * rules.get('shortfall_hourly', 907500) / 60
+        ).quantize(Decimal('1'))
+        if 'work_shortfall_deduction' in overrides:
+            overrides.remove('work_shortfall_deduction')
+            changed['work_shortfall_calculation'] = 'automatic'
     amounts = {**automatic, **data}
     for key, direction in ADJUSTABLE_AMOUNTS.items():
         if key not in amounts:
@@ -126,7 +180,7 @@ def adjust_paid_snapshot(payment, data, actor, *, first_month=False):
             bonus += total - previous_total
             changed['rewards'] = rewards
     if not changed:
-        raise serializers.ValidationError('برای ذخیره، مبلغی را تغییر دهید یا پاداشی اضافه کنید.')
+        raise serializers.ValidationError('برای ذخیره، مقداری را تغییر دهید یا پاداشی اضافه کنید.')
     after['total_bonus'] = str(bonus)
     after['total_salary'] = after['preliminary_balance'] = str(net)
     original_net = metadata.get('recorded_net')

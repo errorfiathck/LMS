@@ -1,0 +1,14 @@
+import {attendanceTableDescriptions} from './attendanceTableDescriptions';
+import React from 'react';
+import {AttendanceCardPreview} from './AttendanceCardPreview';
+export type PeriodRow={user_id:number;name:string;day:string|null;entry:string|null;exit:string|null;minutes:number|null;penalty_rials:number|null;count?:number;note:string};
+export type PeriodCard={key:string;label:string;value:number;rows:PeriodRow[]};
+const number=(v:number)=>new Intl.NumberFormat('fa-IR',{maximumFractionDigits:2}).format(v);
+const date=(v:string)=>new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',weekday:'long',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(v+'T12:00:00Z'));
+const clock=(v:string|null)=>v?new Date(v).toLocaleTimeString('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit'}):'—';
+export function AttendancePeriodCards({cards,onProfile,onLeave}:{cards:PeriodCard[];onProfile:(id:number)=>void;onLeave?:(id:number,name:string,day:string)=>void}){
+ const [selected,S]=React.useState<PeriodCard|null>(null);
+ function table(card:PeriodCard){return <><p className="ao-table-description">{attendanceTableDescriptions[card.key]||'فهرست مطابق فیلترها و بازه انتخابی است.'}</p><div className="ao-table"><table><thead><tr>{['پرسنل','تاریخ و روز','ورود / شروع','خروج / پایان','مدت (دقیقه) / روز','جریمه ثبت‌شده (ریال)','توضیح'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{card.rows.map((r,i)=><tr key={r.user_id+':'+r.day+':'+i}><td><button type="button" data-personnel-link className="ao-name" onClick={()=>onProfile(r.user_id)}>{r.name}</button></td><td>{r.day?date(r.day):'کل بازه'}</td><td>{clock(r.entry)}</td><td>{clock(r.exit)}</td><td>{r.count!=null?number(r.count)+(card.key==='most_late'||card.key==='best_punctual'?' بار':' روز'):r.minutes!=null?number(r.minutes):'—'}</td><td>{r.penalty_rials==null?'—':r.penalty_rials?number(r.penalty_rials):'ثبت نشده'}</td><td>{r.note||'—'}{card.key.includes('absent')&&r.day&&onLeave&&<button onClick={()=>onLeave(r.user_id,r.name,r.day!)}>ثبت مرخصی مدیریت</button>}</td></tr>)}</tbody></table>{!card.rows.length&&<p>موردی در بازه انتخاب‌شده ثبت نشده است.</p>}</div></>}
+ return <><div className="ao-cards ao-period-cards">{cards.map(c=><AttendanceCardPreview key={c.key} kind={c.key} label={c.key==='absent'?'غایب':c.key==='leave'?'مرخصی‌های فعال':c.label} value={number(c.value)} onSelect={()=>S(c)}>{table(c)}</AttendanceCardPreview>)}</div>{selected&&<PeriodDialog title={selected.label} onClose={()=>S(null)}>{table(selected)}</PeriodDialog>}</>;
+}
+function PeriodDialog({title,onClose,children}:{title:string;onClose:()=>void;children:React.ReactNode}){const ref=React.useRef<HTMLDialogElement>(null);React.useEffect(()=>{ref.current?.showModal()},[]);return <dialog className="ao-period-dialog" ref={ref} dir="rtl" onCancel={onClose}><header><h2>{title}</h2><button onClick={onClose} aria-label="بستن">×</button></header>{children}</dialog>}

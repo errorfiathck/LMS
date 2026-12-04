@@ -1,8 +1,9 @@
 export function roundedPayrollMinutes(minutes:number){return Math.floor((minutes+15)/30)*30}
 
-export function proratedLeaveMinutes(monthlyMinutes:number,paidDays:number){
- if(paidDays>=30)return monthlyMinutes;
- return Math.min(monthlyMinutes,Math.floor((monthlyMinutes*paidDays+450)/900)*30);
+export function proratedLeaveMinutes(monthlyMinutes:number,paidDays:number,monthDays=30){
+ if(paidDays>=monthDays)return monthlyMinutes;
+ const step=monthDays*30;
+ return Math.min(monthlyMinutes,Math.floor((monthlyMinutes*paidDays+step/2)/step)*30);
 }
 
 /** Apply the hourly rate to the rounded unused minutes, then round to hundredths of a rial. */

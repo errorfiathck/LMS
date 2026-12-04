@@ -38,7 +38,9 @@ export function LeavePage({admin=false,canWrite=false,previewUserId}:{admin?:boo
     const durationValid=requestedMinutes>0&&asMinutes(startTime)>=asMinutes(start)&&asMinutes(endTime)<=asMinutes(start)+480;
     const [sosAllowed,setSosAllowed]=React.useState(false);
     const [sos,setSos]=React.useState(false);
-    const [sosBalance,setSosBalance]=React.useState({limit:0,remaining:0});
+    const [sosBalance,setSosBalance]=React.useState({limit:0,remaining:0,used:0});
+    const [leaveOptions,setLeaveOptions]=React.useState<any>({});
+    const [acceptFee,setAcceptFee]=React.useState(false);
     const [reason,setReason]=React.useState('');
     const [status,setStatus]=React.useState('pending');
     const [search,setSearch]=React.useState('');
@@ -76,14 +78,14 @@ export function LeavePage({admin=false,canWrite=false,previewUserId}:{admin?:boo
             }else url+=(previewUserId?'':'?')+'day='+gregorian(day);
         }
         catch(e){setError((e as Error).message);setLoading(false);setEligibilityLoading(false);return}
-        api(url).then(data=>{if(alive){setRows(data.results);setSosAllowed(!!data.sos_eligibility?.allowed);setSosBalance(data.sos||{limit:0,remaining:0});setTotal(data.count??data.results.length);setBalance(data.allowance||null);setStart(data.start_time||'10:00');if(!admin){setEligibility(data.eligibility??{allowed:true,reasons:[]})}}})
+        api(url).then(data=>{if(alive){setLeaveOptions(data.leave_options||{});setRows(data.results);setSosAllowed(!!data.sos_eligibility?.allowed);setSosBalance(data.sos||{limit:0,remaining:0});setTotal(data.count??data.results.length);setBalance(data.allowance||null);setStart(data.start_time||'10:00');if(!admin){setEligibility(data.eligibility??{allowed:true,reasons:[]})}}})
             .catch(e=>{if(alive)setError(e.message)}).finally(()=>{if(alive){setLoading(false);setEligibilityLoading(false)}});
         return ()=>{alive=false};
     },[admin,day,status,searchTerm,from,to,version,previewUserId]);
     async function submit(event:React.FormEvent){
-        event.preventDefault();if(previewUserId||actionLock.current||!durationValid||loading||eligibilityLoading||!(eligibility?.allowed||(sos&&sosAllowed))||!balance||requestedMinutes>balance.remaining_minutes)return;actionLock.current=true;setBusy(true);setError('');setNotice('');
+        event.preventDefault();if(previewUserId||actionLock.current||!durationValid||loading||eligibilityLoading||!(eligibility?.allowed||(sos&&sosAllowed))||!balance||(requestedMinutes>balance.remaining_minutes&&!(sos&&leaveOptions.sos_exceed_allowance)))return;actionLock.current=true;setBusy(true);setError('');setNotice('');
         try{
-            const result=await api('/api/leave/requests/','POST',{day:gregorian(day),start_time:startTime,end_time:endTime,reason,sos});
+            const result=await api('/api/leave/requests/','POST',{day:gregorian(day),start_time:startTime,end_time:endTime,reason,sos,accept_sos_fee:acceptFee});
             setNotice(result.status==='approved'?'مرخصی شما به‌صورت خودکار تأیید شد. نتیجه از طریق پیامک اطلاع‌رسانی می‌شود.':'درخواست مرخصی ثبت شد و در انتظار تأیید مدیریت است.');setReason('');setSos(false);refresh();
         }catch(e){setError((e as Error).message);const denied=(e as {eligibility?:{allowed:boolean;reasons:string[]}}).eligibility;if(denied)setEligibility(denied)}finally{actionLock.current=false;setBusy(false)}
     }
@@ -120,11 +122,11 @@ export function LeavePage({admin=false,canWrite=false,previewUserId}:{admin?:boo
                         </div>
                         <p className={'lr-duration-hint'+(!durationValid?' is-invalid':'')}>{durationValid?'سهمیه بر اساس مدت این بازه محاسبه می‌شود.':'پایان باید بعد از شروع باشد و هر دو زمان در شیفت کاری قرار بگیرند.'}</p>
                     </section>
-                    <section className="leave-notice"><label style={{display:'flex',alignItems:'center',gap:12}}><input style={{width:20,minHeight:20}} type="checkbox" checked={sos} disabled={!sosBalance.remaining||!sosAllowed} onChange={e=>setSos(e.target.checked)}/><strong>SOS · مرخصی اضطراری</strong></label><p>اعتبار باقی‌مانده: {sosBalance.remaining} از {sosBalance.limit} در ماه شمسی انتخابی. تأیید بدون محدودیت ظرفیت روزانه؛ اسکریپت فعال مانع SOS نیست؛ سهمیه ساعتی و ممنوعیت‌های فردی همچنان اعمال می‌شوند. اعتبار مصرف‌شده با لغو درخواست برنمی‌گردد.</p></section><label className="leave-reason lr-reason">توضیح درخواست <span>اختیاری</span><textarea value={reason} maxLength={2000} rows={3} placeholder="در صورت نیاز، توضیح کوتاهی برای مدیر بنویسید…" onChange={e=>setReason(e.target.value)}/></label>
+                    <section className="leave-notice"><label style={{display:'flex',alignItems:'center',gap:12}}><input style={{width:20,minHeight:20}} type="checkbox" checked={sos} disabled={!sosBalance.remaining||!sosAllowed} onChange={e=>setSos(e.target.checked)}/><strong>SOS · مرخصی اضطراری</strong></label><p>اعتبار باقی‌مانده: {sosBalance.remaining} از {sosBalance.limit} در ماه شمسی انتخابی. ظرفیت روزانه طبق تنظیمات SOS بررسی می‌شود؛ اسکریپت فعال مانع SOS نیست؛ ممنوعیت‌های فردی همچنان اعمال می‌شوند. اعتبار مصرف‌شده با لغو درخواست برنمی‌گردد.</p><p>{leaveOptions.terms}</p>{sos&&<label><input type="checkbox" checked={acceptFee} onChange={e=>setAcceptFee(e.target.checked)}/> هزینه را می‌پذیرم: {fa.format(sosBalance.used?leaveOptions.sos_repeat_fee_rials:balance?.remaining_minutes===0?leaveOptions.sos_first_fee_rials:0)} ریال. SOS دوم و بعدی معادل نرخ روزانه تنظیم‌شده است.</label>}</section><label className="leave-reason lr-reason">توضیح درخواست <span>اختیاری</span><textarea value={reason} maxLength={2000} rows={3} placeholder="در صورت نیاز، توضیح کوتاهی برای مدیر بنویسید…" onChange={e=>setReason(e.target.value)}/></label>
                     <p id={id+'hint'} className="lr-policy-note">سهمیه بر اساس ماه شمسی تاریخ انتخابی است. درخواست‌های در انتظار تأیید نیز از مانده قابل درخواست کسر می‌شوند.</p>
-                    {balance&&durationValid&&requestedMinutes>balance.remaining_minutes&&<p className="leave-alert" role="status">{balance.remaining_minutes===0?'سهمیه این ماه تکمیل شده است.':`مدت انتخابی از مانده سهمیه (${leaveDuration(balance.remaining_minutes)}) بیشتر است.`}</p>}
+                    {balance&&durationValid&&(requestedMinutes>balance.remaining_minutes&&!(sos&&leaveOptions.sos_exceed_allowance))&&<p className="leave-alert" role="status">{balance.remaining_minutes===0?'سهمیه این ماه تکمیل شده است.':`مدت انتخابی از مانده سهمیه (${leaveDuration(balance.remaining_minutes)}) بیشتر است.`}</p>}
                     </fieldset>
-                    <footer className="lr-submit"><span>{busy?'در حال ارسال درخواست…':loading||eligibilityLoading?'در حال بررسی امکان درخواست…':durationValid?`درخواست ${leaveDuration(requestedMinutes)}`:'مدت معتبر وارد کنید'}</span><button className="leave-primary" disabled={!!previewUserId||busy||loading||eligibilityLoading||!(eligibility?.allowed||(sos&&sosAllowed))||!balance||!durationValid||requestedMinutes>balance.remaining_minutes}>{busy?'در حال ثبت…':'ثبت درخواست مرخصی ←'}</button></footer>
+                    <footer className="lr-submit"><span>{busy?'در حال ارسال درخواست…':loading||eligibilityLoading?'در حال بررسی امکان درخواست…':durationValid?`درخواست ${leaveDuration(requestedMinutes)}`:'مدت معتبر وارد کنید'}</span><button className="leave-primary" disabled={!!previewUserId||busy||loading||eligibilityLoading||!(eligibility?.allowed||(sos&&sosAllowed))||!balance||!durationValid||(requestedMinutes>balance.remaining_minutes&&!(sos&&leaveOptions.sos_exceed_allowance))}>{busy?'در حال ثبت…':'ثبت درخواست مرخصی ←'}</button></footer>
                 </form>}
 
             </>}
@@ -196,6 +198,8 @@ export function LeaveApprovalSettings({canWrite}:{canWrite:boolean}){
     const [scriptHourly,setScriptHourly]=React.useState(true);
     const [enabled,setEnabled]=React.useState(false);
     const [limit,setLimit]=React.useState('3');
+    const [options,setOptions]=React.useState<any>({team_limits:{}});
+    const [teams,setTeams]=React.useState<{id:number;name:string}[]>([]);
     const [loaded,setLoaded]=React.useState(false);
     const [busy,setBusy]=React.useState(false);
     const [error,setError]=React.useState('');
@@ -204,8 +208,9 @@ export function LeaveApprovalSettings({canWrite}:{canWrite:boolean}){
     React.useEffect(()=>{
         let alive=true;
         setLoaded(false);setError('');
+        api('/api/admin/attendance/leave/rules/').then(d=>setTeams(d.teams||[])).catch(()=>{});
         api('/api/admin/attendance/policy/').then(data=>{
-            if(alive){setScriptHourly(data.active_script_hourly_leave);setEnabled(data.leave_auto_approve);setLimit(String(data.leave_auto_daily_limit));setLoaded(true)}
+            if(alive){setOptions({...data.leave_options,team_limits:data.leave_options?.team_limits||{},sos_limit:data.leave_sos_monthly_limit});setScriptHourly(data.active_script_hourly_leave);setEnabled(data.leave_auto_approve);setLimit(String(data.leave_auto_daily_limit));setLoaded(true)}
         }).catch(e=>{if(alive)setError(e.message)});
         return ()=>{alive=false};
     },[version]);
@@ -213,7 +218,7 @@ export function LeaveApprovalSettings({canWrite}:{canWrite:boolean}){
         event.preventDefault();if(busy)return;setBusy(true);setError('');setNotice('');
         try{
             const next=await api('/api/admin/attendance/policy/','PUT',{
-                leave_auto_approve:enabled,leave_auto_daily_limit:Number(limit),active_script_hourly_leave:scriptHourly,
+                leave_options:Object.fromEntries(Object.entries(options).filter(([k])=>k!=='sos_limit')),leave_sos_monthly_limit:options.sos_limit??2,leave_auto_approve:enabled,leave_auto_daily_limit:Number(limit),active_script_hourly_leave:scriptHourly,
             });
             setScriptHourly(next.active_script_hourly_leave);setEnabled(next.leave_auto_approve);setLimit(String(next.leave_auto_daily_limit));
             setNotice('تنظیمات ذخیره شد؛ این قانون برای درخواست‌های جدید اعمال می‌شود.');
@@ -229,7 +234,12 @@ export function LeaveApprovalSettings({canWrite}:{canWrite:boolean}){
                 <label className="leave-approval-toggle"><input type="checkbox" checked={scriptHourly} disabled={!loaded||!canWrite||busy} onChange={e=>setScriptHourly(e.target.checked)}/><span><strong>مرخصی ساعتی برای افراد دارای اسکریپت فعال</strong><small>کمتر از ۸ ساعت، با تأیید مدیر؛ مرخصی یک روز کامل مجاز نیست.</small></span></label>
                 <label className="leave-approval-toggle"><input type="checkbox" checked={enabled} disabled={!loaded||!canWrite||busy} onChange={e=>{setEnabled(e.target.checked);setNotice('')}} aria-describedby={id+'hint'}/><span><strong>فعال‌سازی تأیید خودکار</strong><small>تأیید فوری درخواست‌های واجد شرایط، تا سقف ظرفیت روزانه</small></span><span className={'leave-approval-state '+(enabled?'is-on':'')}>{enabled?'فعال':'غیرفعال'}</span></label>
                 <div className="leave-approval-capacity"><div><h4>ظرفیت تأیید خودکار در هر روز</h4><p id={id+'hint'}>فقط افرادی که در این تاریخ به‌صورت خودکار تأیید شده‌اند در ظرفیت شمارش می‌شوند. مدیر می‌تواند درخواست‌های در انتظار را پس از تکمیل ظرفیت هم بررسی و تأیید کند.</p></div><label>حداکثر تعداد افراد<input type="number" min={1} max={1000} step={1} required value={limit} disabled={!loaded||!canWrite||busy} onChange={e=>{setLimit(e.target.value);setNotice('')}}/><small>نفر در هر تاریخ · پیش‌فرض ۳ نفر</small></label></div>
-                <div className="leave-approval-rules"><div><span aria-hidden="true">◷</span><p><strong>سهمیه ماهانه محفوظ است</strong><small>سقف ۲۰ ساعت و تداخل بازه‌ها همچنان بررسی می‌شوند.</small></p></div><div><span aria-hidden="true">✉</span><p><strong>پیامک نتیجه درخواست</strong><small>پس از تأیید خودکار، تأیید مدیر یا رد درخواست ارسال می‌شود.</small></p></div></div>
+                <fieldset className="leave-approval-capacity"><legend>سهمیه و هزینه‌های اضطراری · ریال</legend><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:20,width:'100%'}}>{([['monthly_minutes','سهمیه ماهانه (دقیقه)',1200],['sos_first_fee_rials','SOS اول پس از اتمام سهمیه (ریال)',10000000],['sos_repeat_fee_rials','SOS دوم و بعد · معادل حقوق یک روز (ریال)',5541850]] as const).map(([key,title,fallback])=><label key={key}>{title}<input type="text" inputMode="numeric" disabled={!canWrite||busy} value={Number(options[key]??fallback).toLocaleString('en-US')} onChange={e=>{const v=e.target.value.replace(/,/g,'');if(/^\d*$/.test(v))setOptions({...options,[key]:Number(v)})}}/></label>)}<label>حداکثر SOS ماهانه<input type="number" min="0" max="100" value={options.sos_limit??2} onChange={e=>setOptions({...options,sos_limit:Number(e.target.value)})}/></label></div></fieldset>
+                <fieldset className="leave-approval-capacity"><legend>ظرفیت روزانه هر تیم</legend><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:16,width:'100%'}}>{teams.map(t=><label key={t.id}>{t.name}<input type="number" min="0" max="1000" placeholder="بدون سقف" value={options.team_limits?.[t.id]??''} onChange={e=>{const limits={...options.team_limits};if(e.target.value==='')delete limits[t.id];else limits[t.id]=Number(e.target.value);setOptions({...options,team_limits:limits})}}/></label>)}</div><p>همه تأییدهای عادی شمرده می‌شوند. عضو چند تیم باید ظرفیت تمام تیم‌های خود را رعایت کند. سقف عمومی بالا فقط تأیید خودکار را کنترل می‌کند.</p></fieldset>
+                <label className="leave-approval-toggle"><input type="checkbox" checked={options.sos_exempt_capacity??true} onChange={e=>setOptions({...options,sos_exempt_capacity:e.target.checked})}/> SOS خارج از ظرفیت روزانه تیم</label>
+                <label className="leave-approval-toggle"><input type="checkbox" checked={options.sos_exceed_allowance??true} onChange={e=>setOptions({...options,sos_exceed_allowance:e.target.checked})}/> اجازه SOS پس از تکمیل سهمیه</label>
+                <label>شرایط و توضیحات قابل نمایش به کارکنان<textarea rows={3} maxLength={4000} value={options.terms||''} onChange={e=>setOptions({...options,terms:e.target.value})}/></label>
+                <div className="leave-approval-rules"><div><span aria-hidden="true">◷</span><p><strong>سهمیه ماهانه محفوظ است</strong><small>سهمیه تنظیم‌شده و تداخل بازه‌ها بررسی می‌شوند.</small></p></div><div><span aria-hidden="true">✉</span><p><strong>پیامک نتیجه درخواست</strong><small>پس از تأیید خودکار، تأیید مدیر یا رد درخواست ارسال می‌شود.</small></p></div></div>
                 <footer><p>تغییر تنظیمات، نتیجه درخواست‌های قبلی را تغییر نمی‌دهد.</p>{canWrite?<button className="leave-primary" disabled={!loaded||busy}>{busy?'در حال ذخیره…':'ذخیره تنظیمات مرخصی'}</button>:<span>دسترسی فقط برای مشاهده</span>}</footer>
             </form>
         </div>

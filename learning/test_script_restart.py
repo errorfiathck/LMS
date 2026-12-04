@@ -50,15 +50,16 @@ class ScriptRestartTests(TestCase):
         self.assertIsNone(assignment.acknowledged_at)
         self.assertEqual(assignment.progress.get(resource=stage).state,'locked')
 
-    def test_append_creates_locked_progress_for_active_members_only(self):
+    def test_append_extends_active_and_completed_members_when_enabled(self):
         users = get_user_model()
         admin = users.objects.create_superuser(username='append-admin')
-        script = Script.objects.create(title='Training')
+        script = Script.objects.create(title='Training', learning_policy={'include_new_stages': True})
         first = ScriptResource.objects.create(script=script, title='First', kind='text')
         active = ScriptAssignment.objects.create(script=script, user=users.objects.create_user(username='active'))
         completed = ScriptAssignment.objects.create(script=script, user=users.objects.create_user(username='completed'),
                                                     ended_at=timezone.now(), outcome='completed')
         ScriptResourceProgress.objects.create(assignment=active, resource=first, state='available')
+        ScriptResourceProgress.objects.create(assignment=completed, resource=first, state='completed')
         client = APIClient()
         client.force_authenticate(admin)
         response = client.post(f'/api/admin/scripts/{script.pk}/resources/',
@@ -69,7 +70,9 @@ class ScriptRestartTests(TestCase):
         self.assertGreater(added.ordering,first.ordering)
         self.assertFalse(added.required)
         self.assertEqual(active.progress.get(resource=added).state,'locked')
-        self.assertFalse(completed.progress.filter(resource=added).exists())
+        completed.refresh_from_db()
+        self.assertIsNone(completed.ended_at)
+        self.assertEqual(completed.progress.get(resource=added).state,'available')
 
     def test_bulk_selection_roster_and_all_or_nothing_validation(self):
         import uuid

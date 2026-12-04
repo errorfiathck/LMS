@@ -19,7 +19,7 @@ class PayrollTests(TestCase):
  def test_defaults_save_and_additive_penalty_idempotence(self):
   UserProfile.objects.get_or_create(user=self.user,defaults={'bank_account':'IR123'})
   response=self.client.get(self.url);self.assertEqual(response.status_code,200,response.data)
-  self.assertEqual(response.data['leave_bonus'],1818794)
+  self.assertEqual(response.data['leave_bonus'],1377500)
   self.assertEqual(response.data['base_salary'],21825550)
   PersonnelRecord.objects.create(user=self.user,kind='penalty',title='Fine',occurred_at=self.start,amount_minor=100000,status='active')
   payload={'revision':0,'ai_sales':100,'trading_sales':200,'extra_bonus':50,'additional_penalty':250,'penalty_reason':'Previous fine'}
@@ -50,13 +50,13 @@ class PayrollTests(TestCase):
   self.assertEqual(response.data['late_with_leave'],1)
   self.assertEqual(response.data['late_without_leave'],1)
   self.assertEqual(response.data['used_leave_minutes'],60)
-  self.assertEqual(response.data['leave_bonus'],Decimal('1727854.3'))
+  self.assertEqual(response.data['leave_bonus'],Decimal('1308625.00'))
  def test_month_boundaries_and_exclusions(self):
   for amount,status,when,archived in [(100,'active',self.start,None),(200,'active',self.end,None),(300,'pending',self.start,None),(400,'rejected',self.start,None),(500,'active',self.start,self.start)]:
    PersonnelRecord.objects.create(user=self.user,kind='penalty',title='Fine',occurred_at=when,amount_minor=amount*100,status=status,archived_at=archived)
   result=self.client.get(self.url).data
   self.assertEqual(result['penalties'],'100')
-  self.assertEqual(result['preliminary_balance'],'22044244.00')
+  self.assertEqual(result['preliminary_balance'],'21602950.00')
   self.assertEqual(self.client.get('/api/admin/personnel/payroll/?month=wrong').status_code,400)
  def test_month_isolation_required_reason_and_notes(self):
   self.assertEqual(self.client.patch(self.url,{'revision':0,'additional_penalty':500},format='json').status_code,400)

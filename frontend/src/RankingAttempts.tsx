@@ -5,7 +5,7 @@ import './rankingAttempts.css';
 type QuestionStatus = 'correct' | 'wrong' | 'unanswered';
 type Question = {number:number;text:string;status:QuestionStatus;answer:string|null;correct_answer:string|null};
 type Attempt = {id:string;title:string;started_at:string;finished_at:string|null;status:'graded'|'active'|'ungraded';score:number|null;passed:boolean|null;pass_percent:number|null;counts:Record<QuestionStatus,number>;questions:Question[]};
-type Page = {time_totals?:{engaged_seconds:number;page_seconds:number};count:number;next:string|null;previous:string|null;results:Attempt[]};
+type Page = {time_totals?:{exam_seconds?:number;content_seconds?:number;engaged_seconds:number;page_seconds:number};count:number;next:string|null;previous:string|null;results:Attempt[]};
 const labels = {correct:'درست',wrong:'نادرست',unanswered:'بی‌پاسخ'};
 const scoreFormat = new Intl.NumberFormat('fa-IR',{maximumSignificantDigits:21});
 const number = new Intl.NumberFormat('fa-IR',{maximumFractionDigits:2});
@@ -57,7 +57,7 @@ export function MemberAttempts({scriptId,userId,dates='',showTimeTotals=false}:{
                 {showTimeTotals&&data.time_totals&&<>
                     <dl className="ranking-time-totals">
                         <div><dt>مجموع زمان تعامل</dt><dd>{timeDuration(data.time_totals.engaged_seconds)}</dd></div>
-                        <div><dt>مجموع زمان حضور در صفحه</dt><dd>{timeDuration(data.time_totals.page_seconds)}</dd></div>
+                        <div><dt>مجموع زمان آزمون تأییدشده</dt><dd>{timeDuration(data.time_totals.exam_seconds??0)}</dd></div><div><dt>مجموع زمان آموزش تأییدشده</dt><dd>{timeDuration(data.time_totals.content_seconds??0)}</dd></div><div><dt>مجموع زمان حضور در صفحه</dt><dd>{timeDuration(data.time_totals.page_seconds)}</dd></div>
                     </dl>
                     <p className="ranking-time-caption">زمان‌های ثبت‌شده برای کل این مسیر؛ بازه تاریخ، نتایج آزمون‌ها را فیلتر می‌کند.</p>
                 </>}

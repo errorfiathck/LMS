@@ -1,8 +1,74 @@
 import React from 'react';
+import {moneyDigits} from './MoneyInput';
+
 type Fine={id:string;title:string;reason:string;amount:string;date:string};
-export function FineManagement({user,month,rows,canEdit,onChanged}:{user:number;month:string;rows:Fine[];canEdit:boolean;onChanged:()=>void}){
- const[query,Q]=React.useState('');const editor=React.useRef<HTMLDivElement>(null);
- const[open,O]=React.useState(false),[selected,S]=React.useState(''),[action,A]=React.useState('waive'),[amount,M]=React.useState(''),[reason,R]=React.useState(''),[error,E]=React.useState(''),[busy,B]=React.useState(false);
- const matching=rows.filter(r=>!selected||r.id===selected);const total=matching.reduce((sum,r)=>sum+Number(r.amount),0);const money=(v:number)=>new Intl.NumberFormat('fa-IR').format(v);
- return <section className="fine-manager"><button type="button" onClick={()=>O(!open)} aria-expanded={open}>☷ مدیریت و بخشودگی جرایم · {money(rows.length)} مورد</button>{open&&<><input type="search" aria-label="جست‌وجوی جریمه" placeholder="جست‌وجوی عنوان یا علت جریمه…" value={query} onChange={e=>Q(e.target.value)}/><div className="fine-card-list">{rows.filter(r=>(r.title+' '+r.reason).includes(query.trim())).map(r=><article key={r.id} data-selected={selected===r.id}><header><div><strong>{r.title}</strong><small>{new Date(r.date).toLocaleDateString('fa-IR')}</small></div><b>{money(Number(r.amount))} ریال</b></header><p>{r.reason||'توضیحی ثبت نشده است.'}</p><footer>{[['edit','✎','ویرایش'],['waive','◇','بخشودگی'],['delete','♜','حذف']].map(([value,icon,label])=><button type="button" key={value} disabled={!canEdit||busy} aria-label={`${label} جریمه ${r.title}`} className={value==='delete'?'fine-delete':''} onClick={()=>{S(r.id);A(value);M(value==='edit'?r.amount:'');R('');E('');requestAnimationFrame(()=>{editor.current?.scrollIntoView({behavior:'smooth',block:'nearest'});editor.current?.focus()})}}><span aria-hidden="true">{value==='delete'?<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>:icon}</span>{label}</button>)}</footer></article>)}</div>{!rows.length&&<p role="status">جریمه‌ای در این ماه ثبت نشده است.</p>}<div ref={editor} tabIndex={-1} className="fine-action-editor"><h3>بررسی و اصلاح جرایم این ماه</h3><p>مبالغ به ریال · حذف به‌صورت بایگانی انجام می‌شود؛ تغییرات و علت با نام مدیر ثبت می‌شوند.</p><div className="pay-grid"><label>انتخاب جریمه<select value={selected} onChange={e=>{S(e.target.value);A('waive');M('')}}><option value="">تمام جرایم این ماه</option>{rows.map(r=><option key={r.id} value={r.id}>{r.title} · {money(Number(r.amount))} ریال</option>)}</select></label><label>عملیات<select value={action} onChange={e=>A(e.target.value)}><option value="waive">بخشودگی کامل یا بخشی</option>{selected&&<><option value="edit">اصلاح مبلغ</option><option value="delete">حذف از محاسبات (بایگانی)</option></>}</select></label></div><p className="fine-selected-summary">{selected?rows.find(r=>r.id===selected)?.title:'تمام جرایم این ماه'} · مجموع انتخاب‌شده: <strong>{money(total)} ریال</strong></p>{action!=='delete'&&<label>{action==='waive'?'مبلغ بخشودگی (ریال)':'مبلغ جدید (ریال)'}<input inputMode="numeric" dir="ltr" value={amount?new Intl.NumberFormat('en-US').format(Number(amount)):''} onChange={e=>{const digits=e.target.value.replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[,٬\s]/g,'');if(/^\d*$/.test(digits)&&Number(digits)<=10000000000000)M(digits)}}/>{action==='waive'&&<button type="button" onClick={()=>M(String(total))}>بخشودگی کامل</button>}</label>}<label>علت تغییر<textarea value={reason} onChange={e=>R(e.target.value)} maxLength={2000}/></label>{error&&<p role="alert" className="pay-error">{error}</p>}<button type="button" className="pay-primary" disabled={!canEdit||busy||!reason.trim()||(!rows.length)||(action!=='delete'&&(!amount||Number(amount)<0||(action==='waive'&&(Number(amount)<=0||Number(amount)>total))))} onClick={async()=>{if(!confirm('تغییر جرایم و محاسبات حقوق این ماه تأیید می‌شود؟'))return;B(true);E('');try{const r=await fetch(`/api/admin/personnel/payroll/${user}/fines/manage/`,{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':document.cookie.split('; ').find(v=>v.startsWith('csrftoken='))?.slice(10)||''},body:JSON.stringify({month,record_id:selected||undefined,action,amount,reason,expected_total_minor:String(Math.round(total*10))})});const d=await r.json();if(!r.ok)throw Error(d.detail||'ثبت انجام نشد.');M('');R('');onChanged()}catch(e){E((e as Error).message)}finally{B(false)}}}>{busy?'در حال ثبت…':'ثبت تغییرات جرایم'}</button></div></>}</section>
+type Action='edit'|'waive'|'delete';
+const money=new Intl.NumberFormat('fa-IR',{maximumFractionDigits:2});
+const dates=new Intl.DateTimeFormat('fa-IR',{dateStyle:'medium',timeZone:'Asia/Tehran'});
+
+export function FineManagement({user,month,rows,canEdit,onChanged}:{user:number;month:string;rows:Fine[];canEdit:boolean;onChanged:()=>void|Promise<void>}){
+ const [query,setQuery]=React.useState('');
+ const [edit,setEdit]=React.useState<Fine|null>(null);
+ const [amount,setAmount]=React.useState('');
+ const [reason,setReason]=React.useState('');
+ const [busy,setBusy]=React.useState('');
+ const [error,setError]=React.useState('');
+ const [notice,setNotice]=React.useState('');
+ const [removed,setRemoved]=React.useState<string[]>([]);
+ const [updated,setUpdated]=React.useState<Record<string,string>>({});
+ const visible=rows.filter(row=>!removed.includes(row.id));
+ const matching=visible.filter(row=>(row.title+' '+row.reason).includes(query.trim()));
+
+ async function apply(row:Fine,action:Action){
+  if(!canEdit||busy)return;
+  setBusy(row.id);setError('');setNotice('');
+  try{
+   const response=await fetch(`/api/admin/personnel/payroll/${user}/fines/manage/`,{
+    method:'POST',credentials:'same-origin',signal:AbortSignal.timeout(20000),
+    headers:{'Content-Type':'application/json','X-CSRFToken':document.cookie.split('; ').find(v=>v.startsWith('csrftoken='))?.slice(10)||''},
+    body:JSON.stringify({month,record_id:row.id,action,expected_total_minor:String(Math.round(Number(row.amount)*10)),
+     ...(action==='edit'?{amount,reason}:{})}),
+   });
+   const data=await response.json();
+   if(!response.ok)throw Error(data.detail||Object.values(data).flat().join(' ')||'ثبت انجام نشد.');
+   if(action==='edit'){
+    setUpdated(values=>({...values,[row.id]:amount}));
+    setEdit(null);
+   }else setRemoved(ids=>[...ids,row.id]);
+   setNotice(action==='delete'?'جریمه حذف شد.':action==='waive'?'جریمه بخشوده شد.':'مبلغ جریمه به‌روز شد.');
+   await onChanged();
+  }catch(err){setError((err as Error).message)}
+  finally{setBusy('')}
+ }
+
+ return <section className="fine-manager fine-manager-direct" aria-label="مدیریت جرایم">
+  <h3>مدیریت جرایم · {money.format(visible.length)} مورد</h3>
+  {visible.length>0&&<input type="search" aria-label="جست‌وجوی جریمه" placeholder="جست‌وجوی عنوان یا علت جریمه…" value={query} onChange={event=>setQuery(event.target.value)}/>}
+  {notice&&<p role="status" className="pay-success">{notice}</p>}
+  {error&&<p role="alert" className="pay-error">{error}</p>}
+  {!matching.length&&<p>{visible.length?'جریمه‌ای با این جست‌وجو یافت نشد.':'جریمه‌ای در این ماه ثبت نشده است.'}</p>}
+  <div className="fine-card-list">
+   {matching.map(item=>{
+    const row={...item,amount:updated[item.id]??item.amount};
+    return <article key={row.id}>
+     <header><div><strong>{row.title}</strong><small>{dates.format(new Date(row.date))}</small></div><b>{money.format(Number(row.amount))} ریال</b></header>
+     {row.reason&&<p>{row.reason}</p>}
+     {canEdit&&<footer>
+      <button type="button" disabled={!!busy} onClick={()=>{setEdit(row);setAmount(row.amount);setReason('');setError('')}}>ویرایش مبلغ</button>
+      <button type="button" disabled={!!busy} onClick={()=>void apply(row,'waive')}>بخشودگی کامل</button>
+      <button type="button" disabled={!!busy} className="fine-delete" onClick={()=>void apply(row,'delete')}>حذف</button>
+     </footer>}
+     {edit?.id===row.id&&canEdit&&<form className="fine-action-editor" onSubmit={event=>{event.preventDefault();void apply(row,'edit')}}>
+      <label>مبلغ جدید (ریال)<input required dir="ltr" inputMode="decimal" value={amount} onChange={event=>{
+       const value=moneyDigits(event.target.value).replace('٫','.');
+       if(/^\d*(\.\d?)?$/.test(value))setAmount(value);
+      }}/></label>
+      <label>علت تغییر<input required value={reason} maxLength={2000} onChange={event=>setReason(event.target.value)}/></label>
+      <button type="submit" disabled={!!busy||!reason.trim()||!amount}>ذخیره مبلغ</button>
+      <button type="button" disabled={!!busy} onClick={()=>setEdit(null)}>انصراف</button>
+     </form>}
+    </article>;
+   })}
+  </div>
+ </section>;
 }

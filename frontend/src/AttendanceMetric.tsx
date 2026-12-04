@@ -1,0 +1,10 @@
+import React from 'react';
+import {createPortal} from 'react-dom';
+export function AttendanceMetric({index,label,value,details,onSelect}:{index:number;label:string;value:string;details:string[];onSelect:()=>void}){
+ const button=React.useRef<HTMLButtonElement>(null),panel=React.useRef<HTMLDivElement>(null),timer=React.useRef<ReturnType<typeof setTimeout>|null>(null);const [open,O]=React.useState(false),[position,P]=React.useState({top:0,left:0});const id=React.useId();
+ function show(){if(timer.current)clearTimeout(timer.current);const rect=button.current?.getBoundingClientRect();if(rect)P({left:Math.max(12,Math.min(window.innerWidth-Math.min(440,window.innerWidth-24)-12,rect.right-440)),top:Math.max(12,Math.min(window.innerHeight-320,rect.bottom+8))});O(true)}
+ function leave(){timer.current=setTimeout(()=>O(false),200)}
+ React.useEffect(()=>()=>{if(timer.current)clearTimeout(timer.current)},[]);
+ React.useEffect(()=>{if(!open)return;const close=(e:PointerEvent)=>{if(!button.current?.contains(e.target as Node)&&!panel.current?.contains(e.target as Node))O(false)};const key=(e:KeyboardEvent)=>{if(e.key==='Escape')O(false)};document.addEventListener('pointerdown',close);document.addEventListener('keydown',key);return()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',key)}},[open]);
+ return <><button type="button" className="ao-metric-button" data-metric={index} ref={button} aria-describedby={open?id:undefined} onMouseEnter={show} onMouseLeave={leave} onFocus={show} onClick={()=>{O(false);onSelect()}}><small>{label} ⓘ</small><strong>{value}</strong><span>مشاهده افراد ←</span></button>{open&&createPortal(<div role="region" aria-label={'جزئیات '+label} id={id} ref={panel} tabIndex={0} dir="rtl" className="ao-status-detail ao-metric-popover" style={position} onMouseEnter={()=>{if(timer.current)clearTimeout(timer.current)}} onMouseLeave={leave}><header><b>{label}</b><button aria-label="بستن جزئیات شاخص" onClick={()=>O(false)}>×</button></header>{details.map((text,i)=><p key={i}>{text}</p>)}<button onClick={()=>{O(false);onSelect()}}>نمایش افراد در جدول ←</button></div>,document.body)}</>
+}

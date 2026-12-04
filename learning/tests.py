@@ -159,7 +159,11 @@ class ScriptLearningTests(TestCase):
         key=str(__import__('uuid').uuid4());self.client.post(f"/api/scripts/{assignment.pk}/resources/{second.data['id']}/activity/",{'action':'quiz_start','attempt_id':key},format='json')
         passed=self.client.post(f"/api/scripts/{assignment.pk}/resources/{second.data['id']}/activity/",{"action":"quiz_submit","answers":[0],"attempt_id":key},format="json")
         self.assertEqual(passed.data["passed"],True)
-        self.assertEqual(ScriptActivityEvent.objects.filter(assignment=assignment).count(),8)
+        actions = ScriptActivityEvent.objects.filter(assignment=assignment).values_list('action', flat=True)
+        self.assertCountEqual(actions, [
+            'open', 'heartbeat', 'heartbeat', 'complete', 'path_acknowledged',
+            'quiz_started', 'exam_presence', 'quiz_passed', 'script_completed',
+        ])
         self.client.force_authenticate(self.admin)
         report=self.client.get("/api/admin/script-performance/")
         self.assertEqual(report.status_code,200); self.assertEqual(report.data[0]["rating"],"excellent")
@@ -280,7 +284,7 @@ class APIPermissionTests(TestCase):
         self.assertEqual(denied.status_code, 403)
         token = client.cookies["csrftoken"].value
         allowed = client.post("/api/auth/login/", payload, format="json", HTTP_X_CSRFTOKEN=token)
-        self.assertEqual(allowed.status_code, 410)
+        self.assertEqual(allowed.status_code, 400)
 
     def test_student_cannot_read_admin_dashboard(self):
         self.client.force_authenticate(self.student)
@@ -492,7 +496,7 @@ class APIPermissionTests(TestCase):
         self.assertFalse(self.other.is_active)
 
         reset = self.client.post(f"/api/admin/users/{account.pk}/reset-password/")
-        self.assertEqual(reset.status_code, 400)
+        self.assertEqual(reset.status_code, 403)
         account.refresh_from_db()
         self.assertFalse(account.has_usable_password())
 

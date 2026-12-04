@@ -98,7 +98,7 @@ class SalesCompensationTests(TestCase):
                 self.assertEqual(Decimal(data['commission']), commission)
                 self.assertEqual(Decimal(data['insurance_deduction']), employee)
                 self.assertEqual(Decimal(data['employer_insurance']), employer)
-                self.assertEqual(Decimal(data['total_salary']), base+commission+9093970-employee)
+                self.assertEqual(Decimal(data['total_salary']), base+commission+6887500-employee)
 
     def test_first_month_boundaries_and_overrides(self):
         self.user.date_joined = self.end-timedelta(days=15)
@@ -127,7 +127,7 @@ class SalesCompensationTests(TestCase):
         }, format='json')
         self.assertEqual(response.status_code, 200, response.data)
         data = response.data
-        self.assertEqual(Decimal(data['total_salary']), 445687940)
+        self.assertEqual(Decimal(data['total_salary']), 441275000)
         self.assertEqual(Decimal(data['penalty_records'][0]['amount']), 2500000)
         row = PayrollMonth.objects.get(user=self.user)
         self.assertEqual(row.base_salary, 21825550)
@@ -165,3 +165,30 @@ class SalesCompensationTests(TestCase):
         self.assertEqual(Decimal(data['insurance_deduction']), 0)
         self.assertEqual(Decimal(data['marital_allowance_adjustment']), 0)
         self.assertEqual(Decimal(pay.snapshot['generated_payslip']['net']), Decimal(data['total_salary']))
+
+    def test_family_allowances_follow_worked_days_and_both_payslips(self):
+        from .payroll_legacy_rates import reconcile_legacy_rates
+        from .payroll_payslips import employee_payslip, simple_payslip
+
+        UserProfile.objects.update_or_create(user=self.user, defaults={'marital_status':'married','children_count':3})
+        row = PayrollMonth.objects.create(user=self.user, month=self.month, working_days_override=19)
+        data = self.client.patch(self.url, {'revision':0}, format='json').data
+        self.assertEqual(Decimal(data['marital_allowance']), 3166667)
+        self.assertEqual(Decimal(data['child_allowance']), 21059030)
+        pay = PayrollPayment.objects.get(worksheet=row)
+        current = pay.snapshot
+        old = dict(current, marital_allowance='5000000', child_allowance='33251100')
+        delta = Decimal(5000000+33251100-3166667-21059030)
+        old['total_salary'] = str(Decimal(current['total_salary'])+delta)
+        pay.snapshot = old
+        pay.completed_at = timezone.now()
+        pay.save()
+        self.assertEqual(reconcile_legacy_rates(expected_count=1, apply=True),1)
+        self.assertEqual(reconcile_legacy_rates(),0)
+        pay.refresh_from_db()
+        corrected = pay.snapshot
+        self.assertEqual(Decimal(corrected['total_salary']),Decimal(current['total_salary']))
+        for render in (simple_payslip,employee_payslip):
+            lines = {line['key']:Decimal(line['amount']) for line in render(corrected['generated_payslip'],corrected)['simple_rows']}
+            self.assertEqual(lines['marriage'],3166667)
+            self.assertEqual(lines['children'],21059030)

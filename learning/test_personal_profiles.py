@@ -61,7 +61,7 @@ class PersonalProfileTests(TestCase):
     def test_late_save_cannot_bypass_penalty_and_single_does_not_need_children(self):
         profile_status(self.user);UserProfile.objects.filter(user=self.user).update(completion_due_at=timezone.now()-timedelta(seconds=1))
         values=self.complete();values['marital_status']='single';del values['children_count']
-        r=self.client.patch('/api/profile/',values,format='multipart');self.assertEqual(r.status_code,200,r.data);self.assertTrue(r.data['completion']['complete']);self.assertIsNone(r.data['children_count']);self.assertEqual(PersonnelRecord.objects.filter(user=self.user).count(),1)
+        r=self.client.patch('/api/profile/',values,format='multipart');self.assertEqual(r.status_code,200,r.data);self.assertTrue(r.data['completion']['complete']);self.assertEqual(r.data['children_count'],0);self.assertEqual(PersonnelRecord.objects.filter(user=self.user).count(),1)
     def test_partial_edit_preserves_values_and_cannot_change_privileges_or_phone(self):
         self.client.patch('/api/profile/',{'father_name':'Original'},format='json')
         r=self.client.patch('/api/profile/',{'first_name':'Updated','is_staff':True,'completion_due_at':None},format='json');self.assertEqual(r.status_code,200)

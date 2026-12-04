@@ -1,3 +1,4 @@
+from .payroll_receipts import receipt_links
 """Monthly payroll worksheet using the confirmed salary and sales policy."""
 from datetime import datetime,time,timedelta
 from decimal import Decimal
@@ -13,9 +14,9 @@ from .models import PayrollMonth,PayrollPayment,ClockIdentity,AuditLog
 from .personnel_models import PersonnelRecord,Team,TeamMembership
 from .personnel import require
 from .iranian_dates import parse_jalali,TEHRAN
-from .payroll_rate_updates import SHORTFALL_HOURLY_RIALS
+from .payroll_settings import DEFAULTS, policy_values
 from .payroll_time import rounded_payroll_minutes, prorated_leave_minutes, unused_leave_rate_rials, unused_leave_bonus_rials
-from .payroll_compensation import BASE_SALARY_TOMANS, family_allowance, sales_compensation, effective_base_salary, prorated_rials
+from .payroll_compensation import family_allowance, sales_compensation, effective_base_salary, prorated_rials
 
 
 def bounds(value):
@@ -33,12 +34,14 @@ class RewardInput(serializers.Serializer):
 
 class Input(serializers.ModelSerializer):
     rewards=RewardInput(many=True,required=False,max_length=100)
+    leave_bonus_override_rials=serializers.IntegerField(min_value=0,max_value=10**13,required=False,allow_null=True)
+    shortfall_override_rials=serializers.IntegerField(min_value=0,max_value=10**13,required=False,allow_null=True)
     revision=serializers.IntegerField(min_value=0)
     additional_penalty=serializers.IntegerField(min_value=0,max_value=1000000000000,default=0)
     penalty_reason=serializers.CharField(max_length=2000,allow_blank=True,default='')
     class Meta:
         model=PayrollMonth
-        fields=['rewards','working_days_override','seniority_allowance','work_shortfall_minutes','revision','base_salary','ai_sales','trading_sales','extra_bonus','leave_allowance_minutes','leave_day_minutes','leave_day_bonus','leave_taken_override_minutes','leave_override_reason','notes','additional_penalty','penalty_reason']
+        fields=['leave_bonus_override_rials','shortfall_override_rials','rewards','working_days_override','seniority_allowance','work_shortfall_minutes','revision','base_salary','ai_sales','trading_sales','extra_bonus','leave_allowance_minutes','leave_day_minutes','leave_day_bonus','leave_taken_override_minutes','leave_override_reason','notes','additional_penalty','penalty_reason']
         extra_kwargs={key:{'min_value':0,'max_value':1000000000000} for key in ['seniority_allowance','base_salary','ai_sales','trading_sales','extra_bonus','leave_day_bonus']}
         extra_kwargs.update({'working_days_override':{'min_value':0,'max_value':31,'allow_null':True,'required':False},'work_shortfall_minutes':{'min_value':0,'max_value':44640},'leave_day_minutes':{'min_value':1,'max_value':1440},'leave_allowance_minutes':{'min_value':0,'max_value':44640},'notes':{'max_length':10000},'leave_taken_override_minutes':{'min_value':0,'max_value':44640,'allow_null':True,'required':False},'leave_override_reason':{'max_length':2000}})
     def validate(self,data):
@@ -56,8 +59,9 @@ def records(user,start,end):
     return PersonnelRecord.objects.filter(user=user,occurred_at__gte=start,occurred_at__lt=end,archived_at__isnull=True).exclude(status__in=['pending','rejected'])
 
 
-def details(user,month,start,end):
-    row=PayrollMonth.objects.filter(user=user,month=month).first() or PayrollMonth(user=user,month=month)
+def details(user,month,start,end,policy=None):
+    policy = policy if policy is not None else policy_values(month)
+    row=PayrollMonth.objects.filter(user=user,month=month).first() or PayrollMonth(user=user,month=month,base_salary=policy['base']//10,seniority_allowance=Decimal(policy['seniority'])/10,leave_allowance_minutes=policy['leave_minutes'])
     fines=list(records(user,start,end).filter(kind='penalty').order_by('occurred_at'))
     penalty_minor=sum(r.amount_minor or 0 for r in fines)
     leaves=PersonnelRecord.objects.filter(user=user,kind='leave',archived_at__isnull=True,status__in=['approved','closed'],occurred_at__lt=end,ended_at__gt=start).select_related('user')
@@ -74,19 +78,24 @@ def details(user,month,start,end):
     used=row.leave_taken_override_minutes if row.leave_taken_override_minutes is not None else automatic_used
     joined=user.date_joined.astimezone(TEHRAN).date()
     first_month=start.date()<=joined<end.date()
-    automatic_paid_days=min(30,(end.date()-joined).days) if first_month else 30
+    month_days = policy['month_days']
+    automatic_paid_days=min(month_days,(end.date()-joined).days) if first_month else month_days
+    from .attendance_suspension import suspension_days
+    suspended_days=suspension_days(user,max(start.date(),joined),end.date())
+    automatic_paid_days=max(0,automatic_paid_days-suspended_days)
     paid_days=row.working_days_override if row.working_days_override is not None else automatic_paid_days
-    prorated=first_month or row.working_days_override is not None
-    leave_allowance=prorated_leave_minutes(row.leave_allowance_minutes,paid_days)
+    prorated=first_month or suspended_days>0 or row.working_days_override is not None
+    leave_allowance=prorated_leave_minutes(row.leave_allowance_minutes,paid_days,month_days)
     remaining=max(0,leave_allowance-rounded_payroll_minutes(used))
-    family=family_allowance(user)
-    hourly_leave_rate=unused_leave_rate_rials(family['marital_status'],family['children_count'])
-    leave_bonus=unused_leave_bonus_rials(remaining,hourly_leave_rate)/10
+    family=family_allowance(user, paid_days, policy)
+    hourly_leave_rate=unused_leave_rate_rials(family['marital_status'],family['children_count'], policy)
+    leave_bonus=(Decimal(row.leave_bonus_override_rials) if row.leave_bonus_override_rials is not None
+                 else unused_leave_bonus_rials(remaining,hourly_leave_rate))/10
     from .attendance_penalties import day_events,can_clock_in,SOURCE,RETURN_SOURCE
     from .attendance_holidays import is_holiday
     from .leave_state import cancellation_end
     from .attendance_report import current_policy
-    policy=current_policy();late=[]
+    attendance_policy=current_policy();late=[]
     links=Q(user_id=user.pk)
     for link in ClockIdentity.objects.filter(user=user):
         links|=Q(user__isnull=True,source=link.source,serial_number=link.serial_number,enrollid=link.enrollid)
@@ -95,9 +104,10 @@ def details(user,month,start,end):
         event=day_events(day).filter(links).first()
         if event and not is_holiday(day):
             entry=event.effective_at.astimezone(TEHRAN)
-            shift=datetime.combine(day,policy.start_time,TEHRAN)
+            from .attendance_schedule import hours
+            shift=datetime.combine(day,hours(attendance_policy,day,user)[0],TEHRAN)
             seconds=max(0,int((entry-shift).total_seconds()))
-            if can_clock_in(entry) and seconds>=policy.late_threshold_minutes*60 and seconds>0:
+            if can_clock_in(entry) and seconds>=attendance_policy.late_threshold_minutes*60 and seconds>0:
                 covered_until=shift
                 for r in sorted(usable,key=lambda r:r.occurred_at):
                     leave_end=cancellation_end(r.ended_at,r.reference,r.updated_at) if r.status=='closed' else r.ended_at
@@ -112,21 +122,25 @@ def details(user,month,start,end):
     from .sheba import sheba_bank
     bank_name=sheba_bank(iban)['name']
     sales=row.ai_sales+row.trading_sales
-    compensation=sales_compensation(sales,first_month=first_month,paid_days=paid_days)
-    fixed_base=effective_base_salary(row.base_salary,sales,first_month=first_month)
-    monthly_base=fixed_base+row.seniority_allowance
-    effective_base=prorated_rials(monthly_base*10,paid_days)/10 if prorated else Decimal(monthly_base)
+    compensation=sales_compensation(sales,first_month=first_month,paid_days=paid_days,policy=policy)
+    fixed_base=effective_base_salary(row.base_salary,sales,first_month=first_month,policy=policy)
+    monthly_base=fixed_base+Decimal(row.seniority_allowance).normalize()
+    effective_base=prorated_rials(monthly_base*10,paid_days,month_days)/10 if prorated else Decimal(monthly_base)
     adjusted_base=effective_base+family['child_allowance']+family['marital_allowance']
     extra_bonus = row.extra_bonus
     if row.rewards is not None:
         # Item amounts are stored in rials. The legacy scalar stores whole tomans.
         extra_bonus = Decimal(sum(item['amount'] for item in row.rewards)) / 10
     total_bonus = extra_bonus + Decimal(leave_bonus) + Decimal(compensation['commission'])
-    shortfall=(Decimal(rounded_payroll_minutes(row.work_shortfall_minutes))*Decimal(SHORTFALL_HOURLY_RIALS)/60).quantize(Decimal('1'))/10
+    shortfall=(Decimal(rounded_payroll_minutes(row.work_shortfall_minutes))*Decimal(policy['shortfall_hourly'])/60).quantize(Decimal('1'))/10
+    if row.shortfall_override_rials is not None:
+        shortfall=Decimal(row.shortfall_override_rials)/10
     total_salary=adjusted_base+total_bonus-Decimal(penalty_minor)/100-Decimal(compensation['insurance_deduction'])-shortfall
     values={key:getattr(row,key) for key in Input.Meta.fields if hasattr(row,key)}
+    for key in ('leave_bonus_override_rials','shortfall_override_rials'):
+        if values[key] is None:del values[key]
     values['extra_bonus'] = extra_bonus
-    return {**values,**family,**compensation,'first_month':first_month,'automatic_paid_days':automatic_paid_days,'prorated':prorated,'paid_days':paid_days,'registration_date':joined.isoformat(),'work_shortfall_deduction':str(shortfall),'effective_base_salary':effective_base,'adjusted_base_salary':adjusted_base,'id':user.pk,'name':user.get_full_name() or user.username,'phone':user.username,'active':user.is_active,'month':month,
+    return {**values,**family,**compensation,'calculation_policy':policy,'first_month':first_month,'suspended_days':suspended_days,'automatic_paid_days':automatic_paid_days,'prorated':prorated,'paid_days':paid_days,'registration_date':joined.isoformat(),'work_shortfall_deduction':str(shortfall),'effective_base_salary':effective_base,'adjusted_base_salary':adjusted_base,'id':user.pk,'name':user.get_full_name() or user.username,'phone':user.username,'active':user.is_active,'month':month,
         'saved':bool(row.pk),'iban':iban,'bank_name':bank_name,'teams':list(Team.objects.filter(memberships__user=user,memberships__ended_at__isnull=True,deleted_at__isnull=True).values_list('name',flat=True).distinct()),
         'penalties':str(Decimal(penalty_minor)/100),'penalty_records':[{'id':str(r.pk),'title':r.title,'reason':r.details,'amount':str(r.amount or 0),'date':r.occurred_at,
             'late_minutes':r.minutes if r.source in {SOURCE,RETURN_SOURCE} else None} for r in fines],
@@ -144,7 +158,8 @@ MONEY_FIELDS={'marital_allowance','marital_allowance_adjustment','seniority_allo
 def rial_response(data):
     result=dict(data)
     for key in MONEY_FIELDS & result.keys():
-        result[key]=str(Decimal(str(result[key]))*10)
+        amount=Decimal(str(result[key]))*10
+        result[key]=str(int(amount)) if key=='seniority_allowance' else str(amount)
     result['currency']='rial'
     if 'results' in result:
         result['results']=[rial_response(row) for row in result['results']]
@@ -153,7 +168,7 @@ def rial_response(data):
     if 'total_sales' in result:
         # Use the same policy and workday inputs for both API currencies.
         result.update(sales_compensation(Decimal(result['total_sales']),currency='rial',
-            first_month=result['first_month'],paid_days=result['paid_days']))
+            first_month=result['first_month'],paid_days=result['paid_days'],policy=result.get('calculation_policy')))
         result['adjusted_base_salary']=str(Decimal(result['effective_base_salary'])+Decimal(result['child_allowance'])+Decimal(result['marital_allowance']))
         result['total_bonus']=str(Decimal(result['extra_bonus'])+Decimal(result['leave_bonus'])+Decimal(result['commission']))
         result['total_salary']=str(Decimal(result['adjusted_base_salary'])+Decimal(result['total_bonus'])-Decimal(result['penalties'])-Decimal(result['insurance_deduction'])-Decimal(result.get('work_shortfall_deduction',0)))
@@ -165,13 +180,14 @@ def settled_display(data,pay,currency):
     """Keep settled financial figures identical to the issued payment snapshot."""
     if not pay or not pay.completed_at:return data
     result=dict(data)
-    fields=MONEY_FIELDS|{'first_month','work_shortfall_minutes','paid_days','working_days_override','prorated','rewards','commission_band','commission_blocks','insurance_waived','children_count','marital_status','used_leave_minutes','unused_leave_minutes'}
+    fields=MONEY_FIELDS|{'first_month','work_shortfall_minutes','paid_days','working_days_override','prorated','rewards','commission_band','commission_blocks','insurance_waived','children_count','marital_status','used_leave_minutes','unused_leave_minutes','leave_taken_override_minutes','leave_override_reason','automatic_used_leave_minutes','leave_calculation_mode'}
     for key in fields & pay.snapshot.keys():
         value=pay.snapshot[key]
         if currency=='toman' and key in MONEY_FIELDS:value=str(Decimal(str(value))/10)
         elif currency=='toman' and key=='commission_blocks':value=[{**item,'sales':str(Decimal(str(item['sales']))/10),'commission':str(Decimal(str(item['commission']))/10)} for item in value]
         result[key]=value
     snapshot = pay.snapshot
+    result['calculation_policy'] = snapshot.get('calculation_policy', DEFAULTS)
     result['paid_adjustment_revision'] = pay.revision
     adjustment = snapshot.get('post_payment_adjustment')
     if adjustment:
@@ -180,7 +196,7 @@ def settled_display(data,pay,currency):
     if {'total_sales', 'commission'} <= snapshot.keys() and 'commission' not in (adjustment or {}).get('overrides', []):
         policy_commission = Decimal(sales_compensation(
             Decimal(str(snapshot['total_sales'])), currency='rial',
-            first_month=result['first_month'],
+            first_month=result['first_month'], policy=result['calculation_policy'],
         )['commission'])
         issued_commission = Decimal(str(snapshot['commission']))
         if policy_commission != issued_commission:
@@ -219,6 +235,7 @@ def payroll(request,user_id=None):
     if currency not in ['toman','rial']:raise serializers.ValidationError('واحد پول معتبر نیست.')
     def respond(data,pay=None):return Response(settled_display(rial_response(data) if currency=='rial' else data,pay,currency))
     month,start,end=bounds(request.query_params.get('month',''))
+    policy = policy_values(month)
     if user_id is None:
         users=get_user_model().objects.all().order_by('first_name','last_name','pk')
         status=request.query_params.get('status','active')
@@ -249,15 +266,16 @@ def payroll(request,user_id=None):
             payments={p.worksheet.user_id:p for p in PayrollPayment.objects.filter(worksheet__month=month,worksheet__user__in=users).select_related('worksheet')}
             results=[]
             for user in users:
-                data=details(user,month,start,end)
+                data=details(user,month,start,end,policy)
                 pay=payments.get(user.pk)
                 data['payment_status']='completed' if user.pk in completed else 'in_progress' if user.pk in saved else 'not_started'
-                data['payment']={'payment_status':data['payment_status'],'iban':pay.iban if pay else data['iban'],'bank_name':pay.bank_name if pay else data['bank_name'],'receipt':{'name':pay.receipt['name'],'url':f'/api/admin/personnel/payroll/{user.pk}/payment/receipt/?month={month}'} if pay and pay.receipt else None}
+                receipts=receipt_links(pay,user.pk,month)
+                data['payment']={'payment_status':data['payment_status'],'iban':pay.iban if pay else data['iban'],'bank_name':pay.bank_name if pay else data['bank_name'],'receipts':receipts,'receipt':receipts[0] if receipts else None}
                 data=rial_response(data) if currency=='rial' else data
                 results.append(settled_display(data,pay,currency))
             return Response({'month':month,'can_edit':request._personnel_grants.get('payroll')=='write','teams':list(Team.objects.filter(deleted_at__isnull=True).values('id','name')),'results':results})
         return respond({'month':month,'can_edit':request._personnel_grants.get('payroll')=='write','teams':list(Team.objects.filter(deleted_at__isnull=True).values('id','name')),
-            'results':[{'id':u.pk,'name':u.get_full_name() or u.username,'phone':u.username,'active':u.is_active,'teams':teams.get(u.pk,[]),'base_salary':saved[u.pk].base_salary if u.pk in saved else BASE_SALARY_TOMANS,'penalties':str(Decimal(totals.get(u.pk) or 0)/100),'saved':u.pk in saved,'payment_status':'completed' if u.pk in completed else 'in_progress' if u.pk in saved else 'not_started'} for u in users]})
+            'results':[{'id':u.pk,'name':u.get_full_name() or u.username,'phone':u.username,'active':u.is_active,'teams':teams.get(u.pk,[]),'base_salary':saved[u.pk].base_salary if u.pk in saved else policy['base']//10,'penalties':str(Decimal(totals.get(u.pk) or 0)/100),'saved':u.pk in saved,'payment_status':'completed' if u.pk in completed else 'in_progress' if u.pk in saved else 'not_started'} for u in users]})
     user=get_object_or_404(get_user_model().objects.select_for_update(),pk=user_id)
     if request.method == 'PATCH' and 'paid_adjustment' in request.data:
         from .payroll_paid_adjustments import PaidAdjustmentInput, adjust_paid_snapshot
@@ -271,20 +289,23 @@ def payroll(request,user_id=None):
         if pay is None or pay.revision != form.validated_data['payment_revision']:
             return Response({'detail':'وضعیت پرداخت تغییر کرده است؛ کاربرگ را بازخوانی کنید.'}, status=409)
         current = details(user, month, start, end)
-        adjust_paid_snapshot(pay, form.validated_data, request.user, first_month=current['first_month'])
+        adjust_paid_snapshot(pay, form.validated_data, request.user, first_month=current['first_month'],
+                             automatic_leave_minutes=current['automatic_used_leave_minutes'])
         return respond(current, pay)
     if request.method=='PATCH':
         if PayrollPayment.objects.filter(worksheet__user=user,worksheet__month=month,completed_at__isnull=False).exists():return Response({'detail':'پرداخت این ماه تکمیل شده است؛ برای ویرایش، ابتدا در اتاق پرداخت آن را بازگشایی کنید.'},status=409)
-        row,_=PayrollMonth.objects.get_or_create(user=user,month=month)
+        row,_=PayrollMonth.objects.get_or_create(user=user,month=month,defaults={'base_salary':policy['base']//10,'seniority_allowance':Decimal(policy['seniority'])/10,'leave_allowance_minutes':policy['leave_minutes']})
         payload=request.data.copy()
         if currency=='rial':
             for key in MONEY_FIELDS & payload.keys():
                 try:
                     amount=Decimal(str(payload[key]))
-                    if not amount.is_finite() or amount<0 or amount%10:raise ValueError()
-                    payload[key]=int(amount/10)
+                    step = 1 if key=='seniority_allowance' else 10
+                    if not amount.is_finite() or amount<0 or amount%step:raise ValueError()
+                    payload[key]=amount/10 if step==1 else int(amount/10)
                 except (ValueError, ArithmeticError):
-                    raise serializers.ValidationError({key:'مبلغ ریالی باید مضرب ۱۰ ریال باشد.'})
+                    message = 'مبلغ سنوات باید عدد صحیح ریالی باشد.' if key=='seniority_allowance' else 'مبلغ ریالی باید مضرب ۱۰ ریال باشد.'
+                    raise serializers.ValidationError({key:message})
         form=Input(row,data=payload,partial=True);form.is_valid(raise_exception=True)
         data=dict(form.validated_data)
         if data.pop('revision',None)!=row.revision:return Response({'detail':'پرونده تغییر کرده است؛ بازخوانی کنید.'},status=409)
@@ -298,7 +319,7 @@ def payroll(request,user_id=None):
             PersonnelRecord.objects.create(user=user,kind='penalty',title='جریمه افزوده در کاربرگ حقوق',details=reason,amount_minor=additional*100,
                 occurred_at=end-timedelta(seconds=1),status='active',source='payroll_manual',external_id=f'{row.pk}:{row.revision}',created_by=request.user)
         AuditLog.objects.create(actor=request.user,action='payroll_updated',object_type='payroll',object_id=str(row.pk),metadata={'user':user.pk,'month':month,'changed_fields':list(data),'additional_penalty':additional,'previous_leave_override':previous_leave_override,'leave_override':{'minutes':row.leave_taken_override_minutes,'reason':row.leave_override_reason}})
-    final=details(user,month,start,end)
+    final=details(user,month,start,end,policy)
     if request.method=='PATCH':
         from .payroll_payslips import build_payslip
         from .sheba import sheba_bank

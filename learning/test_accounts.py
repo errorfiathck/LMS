@@ -210,3 +210,27 @@ class ManagementRoleTests(TestCase):
                 self.assertEqual(result.status_code,200,result.data)
                 self.assertEqual(result.data['is_superuser'],user==self.senior)
                 self.assertEqual(client.get('/api/admin/dashboard/').status_code,200)
+
+class SuspensionRecordTests(TestCase):
+    def test_transitions_and_legacy_fallback(self):
+        from .accounts import suspension_record
+        u=get_user_model().objects.create_user(username='suspended',is_active=False)
+        self.assertIsNone(suspension_record(u)['at'])
+        e=AuditLog.objects.create(action='account_updated',object_type='auth.User',object_id=str(u.pk),metadata={'changed_fields':['is_active']})
+        self.assertEqual(suspension_record(u),{'at':e.created_at,'estimated':True})
+        precise=AuditLog.objects.create(action='account_updated',object_type='auth.User',object_id=str(u.pk),metadata={'active_before':True,'active_after':False})
+        AuditLog.objects.create(action='account_updated',object_type='auth.User',object_id=str(u.pk),metadata={'active_before':False,'active_after':False})
+        self.assertEqual(suspension_record(u),{'at':precise.created_at,'estimated':False})
+        u.is_active=True
+        self.assertIsNone(suspension_record(u)['at'])
+
+    def test_update_records_exact_transition(self):
+        from .accounts import suspension_record
+        admin=get_user_model().objects.create_superuser(username='suspension-admin')
+        user=get_user_model().objects.create_user(username='+989121119999')
+        client=APIClient();client.force_authenticate(admin)
+        response=client.patch(f'/api/admin/users/{user.pk}/',{'is_active':False},format='json')
+        self.assertEqual(response.status_code,200,response.data)
+        user.refresh_from_db()
+        self.assertIsNotNone(suspension_record(user)['at'])
+        self.assertFalse(suspension_record(user)['estimated'])

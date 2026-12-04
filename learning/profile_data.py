@@ -78,7 +78,7 @@ def missing_fields(user,profile):
     missing=[key for key in ['first_name','last_name'] if not getattr(user,key).strip()]
     if not normalize_phone_number(user.username):missing.append('phone_number')
     missing += [key for key in FIELDS if key!='children_count' and not getattr(profile,key)]
-    if profile.marital_status=='married' and profile.children_count is None:missing.append('children_count')
+    if profile.marital_status in ('single','married') and profile.children_count is None:missing.append('children_count')
     if not profile.identity_key:missing.append('identity_document')
     return missing
 
@@ -118,7 +118,7 @@ def status_payload(user,profile,missing=None):
 
 def payload(user,profile,admin=False):
     base=f'/api/admin/users/{user.pk}/personal-profile/' if admin else '/api/profile/'
-    return {'account_created_at':profile.account_created_at or user.date_joined,'locked_fields':sorted(set(profile.locked_fields or [])|{'phone_number'}),'first_name':user.first_name,'last_name':user.last_name,'phone_number':user.username,**{key:getattr(profile,key) for key in FIELDS},'identity_document_url':base+'identity-document/' if profile.identity_key else None,'completion':status_payload(user,profile)}
+    return {'account_created_at':profile.account_created_at or user.date_joined,'locked_fields':sorted((set(profile.locked_fields or [])-{'children_count'})|{'phone_number'}),'first_name':user.first_name,'last_name':user.last_name,'phone_number':user.username,**{key:getattr(profile,key) for key in FIELDS},'identity_document_url':base+'identity-document/' if profile.identity_key else None,'completion':status_payload(user,profile)}
 
 def delete_private_key(key):
     root=Path(settings.VIDEO_ROOT).resolve();path=(root/key).resolve()
@@ -135,7 +135,7 @@ def apply_fields(user,profile,values):
             profile.identity_key=key;profile.identity_mime='image/jpeg' if Path(upload.name).suffix.lower() in ('.jpg','.jpeg') else 'image/png' if Path(upload.name).suffix.lower()=='.png' else 'image/webp'
         for key in FIELDS:
             if key in values:setattr(profile,key,values[key])
-        if profile.marital_status!='married':profile.children_count=None
+        if profile.marital_status=='single' and profile.children_count is None:profile.children_count=0
         for key in ('first_name','last_name'):
             if key in values:setattr(user,key,values[key])
         user.save(update_fields=['first_name','last_name']);profile.save()
@@ -172,8 +172,6 @@ def current_profile_value(user,profile,key):
 
 
 def protected_changes(user,profile,values):
-    locked=set(profile.locked_fields or [])|{'phone_number'}
+    locked=(set(profile.locked_fields or [])-{'children_count'})|{'phone_number'}
     changed=[key for key,value in values.items() if key in locked and (key=='identity_document' or value!=current_profile_value(user,profile,key))]
-    if values.get('marital_status',profile.marital_status)!='married' and profile.children_count is not None and 'children_count' in locked:
-        changed.append('children_count')
     return sorted(set(changed))

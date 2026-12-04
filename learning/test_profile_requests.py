@@ -103,9 +103,18 @@ class ProfileRequestTests(TestCase):
         item=self.create({'phone_number':'09120007777'},phone_verification_id=verified['verification_id']).data['id']
         self.client.post(f'/api/profile/change-requests/{item}/cancel/',{},format='json')
         self.assertEqual(self.create({'phone_number':'09120007777'},phone_verification_id=verified['verification_id']).status_code,400)
+    def test_single_children_count_can_be_updated(self):
+        from .profile_data import apply_fields,protected_changes
+        self.profile.marital_status='single';self.profile.children_count=None;self.profile.locked_fields=['children_count'];self.profile.save()
+        self.assertEqual(protected_changes(self.staff,self.profile,{'children_count':2}),[])
+        apply_fields(self.staff,self.profile,{'children_count':2})
+        self.profile.refresh_from_db();self.assertEqual(self.profile.children_count,2)
+        apply_fields(self.staff,self.profile,{'marital_status':'single'})
+        self.profile.refresh_from_db();self.assertEqual(self.profile.children_count,2)
+
     def test_marital_dependencies_are_displayed_and_conflicts_do_not_overwrite(self):
         self.profile.marital_status='married';self.profile.children_count=2;self.profile.save()
-        item=self.create({'marital_status':'single'});self.assertEqual(item.status_code,201,item.data);self.assertIsNone(item.data['changes']['children_count'])
+        item=self.create({'marital_status':'single'});self.assertEqual(item.status_code,201,item.data);self.assertNotIn('children_count',item.data['changes'])
         self.profile.children_count=3;self.profile.save()
         self.assertEqual(self.review(item.data['id']).status_code,409)
     def test_legacy_admin_values_are_backfilled_but_staff_entered_values_remain_editable(self):

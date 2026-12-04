@@ -1,3 +1,4 @@
+from .attendance_schedule import hours as scheduled_hours
 """Daily personnel roster, including employees without a recorded arrival."""
 from collections import defaultdict
 from datetime import datetime, time, timedelta
@@ -39,9 +40,7 @@ def search_key(value):
     return ''.join(value.casefold().translate(table).replace('\u200c', '').split())
 
 
-@api_view(['GET'])
-@permission_classes([IsAdminUser])
-def roster(request):
+def roster_data(request, paginate=True):
     require(request, 'attendance')
     form = RosterFilters(data=request.query_params)
     form.is_valid(raise_exception=True)
@@ -155,8 +154,13 @@ def roster(request):
 
     offset = (filters['page'] - 1) * PAGE_SIZE
     return Response({
-        'results': rows[offset:offset + PAGE_SIZE], 'count': len(rows), 'page_size': PAGE_SIZE,
+        'results': rows[offset:offset + PAGE_SIZE] if paginate else rows, 'count': len(rows), 'page_size': PAGE_SIZE,
         'totals': totals, 'day': day, 'holiday_title': holiday,
         'teams': list(Team.objects.filter(Q(deleted_at__isnull=True) | Q(deleted_at__gte=start)).order_by('name').values('id', 'name')),
-        'start_time': policy.start_time.strftime('%H:%M'), 'late_threshold_minutes': policy.late_threshold_minutes,
+        'start_time': scheduled_hours(policy,day)[0].strftime('%H:%M'), 'late_threshold_minutes': policy.late_threshold_minutes,
     }, headers={'Cache-Control': 'private, no-store'})
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def roster(request):
+    return roster_data(request)

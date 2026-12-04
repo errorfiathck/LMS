@@ -24,7 +24,8 @@ def can_clock_in(stamp):
 
 def delay_seconds(entry, policy, user_id=None):
     entry = entry.astimezone(TZ)
-    start = datetime.combine(entry.date(), policy.start_time, TZ)
+    from .attendance_schedule import hours
+    start = datetime.combine(entry.date(), hours(policy,entry.date())[0], TZ)
     if entry <= start:
         return 0
     elapsed = entry - start
@@ -87,8 +88,9 @@ def issue_return_fines(day, user, scans, eligible_ids, policy, *, apply):
         return 0, 0
     from .attendance_report import daily_row
     from .attendance_report import departure_time
-    closing = datetime.combine(day, departure_time(policy,user), TZ)
-    shift = datetime.combine(day, policy.start_time, TZ)
+    closing = datetime.combine(day, departure_time(policy,user,day), TZ)
+    from .attendance_schedule import hours
+    shift = datetime.combine(day, hours(policy,day,user)[0], TZ)
     leaves = []
     for start, end in PersonnelRecord.objects.filter(
         user=user, kind='leave', status='approved', archived_at__isnull=True,

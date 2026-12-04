@@ -8,11 +8,21 @@ from .profile_models import UserProfile
 from .iranian_dates import TEHRAN, jalali_string
 
 from .persian_amounts import rial_words
+from .payroll_settings import DEFAULTS
+from .payroll_compensation import prorated_rials
 
 TEMPLATE_VERSION=4
 
 def formatted(value):
     return format(Decimal(str(value)),',.2f').rstrip('0').rstrip('.') if Decimal(str(value))%1 else format(Decimal(str(value)),',.0f')
+
+def earned_seniority(snapshot):
+    policy=snapshot.get('calculation_policy', {})
+    amount=Decimal(str(snapshot.get('seniority_allowance',0)))
+    if snapshot.get('prorated'):
+        return prorated_rials(amount,snapshot['paid_days'],policy.get('month_days',30))
+    return amount
+
 
 def build_payslip(user,snapshot,*,issued_at=None):
     """Never recalculate salary. Allocate display lines against saved Rial totals."""
@@ -54,6 +64,8 @@ def build_payslip(user,snapshot,*,issued_at=None):
     stamp=(issued_at or timezone.now()).astimezone(TEHRAN)
     def rows(values):return [{'key':key,'label':label,'amount':str(amount),'formatted':formatted(amount)} for key,label,amount in values]
     source={'snapshot':{k:v for k,v in snapshot.items() if k not in {'generated_payslip','leave_taken_override_minutes','leave_override_reason','automatic_used_leave_minutes','leave_calculation_mode','work_shortfall_billed_minutes','used_leave_billed_minutes','effective_leave_allowance_minutes'}},'profile':{key:getattr(profile,key,'') if profile else '' for key in ['father_name','birth_certificate_number','national_id']},'first_name':user.first_name,'last_name':user.last_name}
+    if snapshot.get('calculation_policy', DEFAULTS) == DEFAULTS:
+        source['snapshot'].pop('calculation_policy', None)
     if 'penalty_records' in source['snapshot']:
         source['snapshot']['penalty_records']=[{k:v for k,v in record.items() if k!='late_minutes'} for record in snapshot['penalty_records']]
     fingerprint=hashlib.sha256(json.dumps(source,sort_keys=True,cls=DjangoJSONEncoder,ensure_ascii=False).encode()).hexdigest()
@@ -95,9 +107,10 @@ def simple_payslip(slip,snapshot):
     if snapshot.get('first_month'):
         workdays_note+=' · ماه اول همکاری'
     values=[('workdays','روزهای کارکرد',amount('paid_days',30),workdays_note,'')]
-    balance=base
-    values.append(('earned','۱. مبلغ کارکرد',base,'شروع محاسبه: '+formatted(base)+' ریال','addition' if base>0 else ''))
-    for key,label,value,sign in [('commission','پورسانت فروش',commission,1),('children','حق اولاد',children,1),('marriage','حق تأهل',marriage_benefit,1),('marriage_adjustment','تعدیل حق تأهل در فیش پیشین',marriage,-1),('manual_rewards','جمع اقلام تشویقی ثبت‌شده',extra,1),('unused_leave','مزایای مرخصی استفاده‌نشده',leave,1)]:
+    seniority=earned_seniority(snapshot)
+    balance=base-seniority
+    values.append(('earned','۱. مبلغ کارکرد',balance,'شروع محاسبه: '+formatted(balance)+' ریال','addition' if balance>0 else ''))
+    for key,label,value,sign in [('seniority','سنوات',seniority,1),('commission','پورسانت فروش',commission,1),('children','حق اولاد',children,1),('marriage','حق تأهل',marriage_benefit,1),('marriage_adjustment','تعدیل حق تأهل در فیش پیشین',marriage,-1),('manual_rewards','جمع اقلام تشویقی ثبت‌شده',extra,1),('unused_leave','مزایای مرخصی استفاده‌نشده',leave,1)]:
         if value or key=='commission':
             previous=balance;balance+=sign*value
             direction='addition' if sign>0 else 'deduction'
@@ -128,12 +141,13 @@ def simple_payslip(slip,snapshot):
 def employee_payslip(slip,snapshot):
     """Employee presentation; retain the issued net and management ledger."""
     married=snapshot.get('marital_status')=='married'
-    children=min(2,max(0,int(snapshot.get('children_count',0) or 0)))
-    values=[('base','حقوق پایه',166255500),('housing','حق مسکن',30000000),('food','حق بن و خواربار',22000000),('marriage','حق تأهل',5000000 if married else 0),('seniority','سنوات',5000000),('children','حق اولاد',16625550*children)]
+    cap = snapshot.get('calculation_policy', {}).get('child_cap', 2)
+    children=min(cap,max(0,int(snapshot.get('children_count',0) or 0)))
+    values=[('base','حقوق پایه',166255500),('housing','حق مسکن',30000000),('food','حق بن و خواربار',22000000),('marriage','حق تأهل',Decimal(str(snapshot.get('marital_allowance',5000000 if married else 0)))),('seniority','سنوات',earned_seniority(snapshot) if 'seniority' in snapshot.get('calculation_policy',{}) or snapshot.get('seniority_allowance') not in (None,0,'0') else 5000000),('children','حق اولاد',Decimal(str(snapshot.get('child_allowance',16625550*children))))]
     subtotal=sum(value for _,_,value in values)
     net=Decimal(str(snapshot['total_salary']))
     adjustment=net-subtotal
-    rows=[{'key':key,'label':label,'amount':str(value),'formatted':formatted(value),'note':('متأهل' if married else 'تعلق نمی‌گیرد') if key=='marriage' else f'{children} فرزند مشمول · حداکثر دو فرزند' if key=='children' else '', 'unit':'ریال','amount_note':''} for key,label,value in values]
+    rows=[{'key':key,'label':label,'amount':str(value),'formatted':formatted(value),'note':('متأهل' if married else 'تعلق نمی‌گیرد') if key=='marriage' else f'{children} فرزند مشمول · حداکثر {cap} فرزند' if key=='children' else '', 'unit':'ریال','amount_note':''} for key,label,value in values]
     rows.append({'key':'subtotal','label':'جمع اقلام فوق','amount':str(subtotal),'formatted':formatted(subtotal),'unit':'ریال','note':'','amount_note':''})
     if adjustment:
         rows.append({'key':'adjustment','label':'خالص سایر مزایا و کسورات کاربرگ','amount':str(adjustment),'formatted':formatted(adjustment),'unit':'ریال','note':'شامل پورسانت، پاداش، اصلاح کارکرد و کسورات؛ برای رسیدن به خالص واقعی پرداخت','amount_note':''})

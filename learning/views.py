@@ -585,6 +585,7 @@ class AdminUserDetail(generics.RetrieveUpdateDestroyAPIView):
         changed = sorted(serializer.validated_data)
         if "is_staff" in serializer.validated_data and serializer.validated_data["is_staff"] != target.is_staff and not request.user.is_superuser:
             return Response({"detail":"تغییر نقش مدیریت فقط در اختیار مدیر ارشد است."},status=403)
+        was_active=target.is_active
         was_admin=target.is_staff
         admin_fields=[key for key,value in serializer.validated_data.items() if value not in ('',None) or value!=getattr(target,key)]
         user = serializer.save()
@@ -600,7 +601,7 @@ class AdminUserDetail(generics.RetrieveUpdateDestroyAPIView):
             from .personnel_models import AdminAccess
             AdminAccess.objects.update_or_create(user=user,defaults={"grants":{}})
         AuditLog.objects.create(actor=request.user, action="account_updated", object_type="auth.User",
-            object_id=str(user.pk), metadata={"changed_fields": changed})
+            object_id=str(user.pk), metadata={"changed_fields": changed, "active_before": was_active, "active_after": user.is_active})
         return Response(AdminUserSerializer(user).data)
     @transaction.atomic
     def destroy(self, request, *args, **kwargs):

@@ -44,6 +44,7 @@ export function adminHash(section: AdminDestination) {
 }
 
 export function adminSectionFromHash(hash: string) {
+    hash=hash.split('?')[0];
     if (hash.startsWith('#overview/')) return 'overview';
     return adminDestinations.find(item => adminHash(item.id) === hash)?.id;
 }

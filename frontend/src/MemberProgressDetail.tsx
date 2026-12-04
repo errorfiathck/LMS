@@ -53,9 +53,11 @@ export function MemberProgressDetail({scriptId,member,onClose,initialView='mater
     },[scriptId,member.assignment_id,retry]);
 
     const totals = (data?.resources ?? []).reduce((total, resource) => ({
-        interaction: total.interaction + resource.engaged_seconds,
-        page: total.page + resource.page_seconds,
-    }), {interaction: 0, page: 0});
+        interaction: total.interaction + (resource.kind==='collection'?0:resource.engaged_seconds),
+        exam:total.exam+(['test','quiz'].includes(resource.kind)?resource.engaged_seconds:0),
+        content:total.content+(['collection','test','quiz'].includes(resource.kind)?0:resource.engaged_seconds),
+        page: total.page + (resource.kind==='collection'?0:resource.page_seconds),
+    }), {interaction: 0, page: 0, content:0, exam:0});
 
     return <dialog className="ranking-attempts sm-member-detail" ref={dialog} dir="rtl" aria-labelledby={heading}
         onCancel={event=>{event.preventDefault();onClose()}}>
@@ -72,7 +74,7 @@ export function MemberProgressDetail({scriptId,member,onClose,initialView='mater
                     <div><dt>پایان مسیر</dt><dd>{stamp(data.ended_at)}</dd></div>
                     <div><dt>آخرین فعالیت</dt><dd>{stamp(data.last_activity)}</dd></div>
                     <div><dt>مجموع زمان تعامل</dt><dd>{duration(totals.interaction)}</dd></div>
-                    <div><dt>مجموع زمان حضور در صفحه</dt><dd>{duration(totals.page)}</dd></div>
+                    <div><dt>مجموع زمان آزمون تأییدشده</dt><dd>{duration(totals.exam)}</dd></div><div><dt>مجموع زمان آموزش تأییدشده</dt><dd>{duration(totals.content)}</dd></div><div><dt>مجموع زمان حضور در صفحه</dt><dd>{duration(totals.page)}</dd></div>
                 </dl>}
                 <nav className="sm-detail-switch" aria-label="بخش جزئیات">
                     <button type="button" className="sm-button" aria-pressed={view==='materials'} onClick={()=>setView('materials')}>مراحل و منابع</button>

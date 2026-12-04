@@ -46,6 +46,18 @@ class Filters(serializers.Serializer):
 
 
 class PolicySerializer(serializers.ModelSerializer):
+    def to_representation(self, instance):
+        data=super().to_representation(instance)
+        from .leave_policy import options
+        data["leave_options"]=options(instance)
+        return data
+
+    def validate_leave_options(self, value):
+        from .leave_policy import Options
+        form=Options(data=value); form.is_valid(raise_exception=True)
+        return form.validated_data
+
+
     checkout_deadline = serializers.TimeField(format='%H:%M', input_formats=['%H:%M'], required=False)
     checkout_penalty_tomans = serializers.IntegerField(min_value=0,max_value=2147483647,required=False)
 
@@ -74,7 +86,7 @@ class PolicySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AttendancePolicy
-        fields = ['leave_sos_monthly_limit','departure_times','checkout_enabled','checkout_deadline','checkout_penalty_tomans','checkout_effective_date','start_time', 'late_threshold_minutes', 'base_penalty_tomans', 'extra_penalty_tomans', 'leave_return_penalty_tomans', 'absence_penalty_tomans', 'absence_effective_date', 'leave_auto_approve', 'leave_auto_daily_limit', 'active_script_hourly_leave']
+        fields = ['leave_options','leave_sos_monthly_limit','departure_times','checkout_enabled','checkout_deadline','checkout_penalty_tomans','checkout_effective_date','start_time', 'late_threshold_minutes', 'base_penalty_tomans', 'extra_penalty_tomans', 'leave_return_penalty_tomans', 'absence_penalty_tomans', 'absence_effective_date', 'leave_auto_approve', 'leave_auto_daily_limit', 'active_script_hourly_leave']
 
 
 def current_policy():
@@ -184,7 +196,7 @@ def daily_row(scans, user, policy, exempt=False):
         elif (stamp - pending).total_seconds() < MINIMUM_PRESENT_SECONDS:
             kind = 'too_early'
         elif (stamp.astimezone(TZ).date() >= EXIT_RESTRICTION_START
-                and stamp.astimezone(TZ).time() < departure_time(policy,user)
+                and stamp.astimezone(TZ).time() < departure_time(policy,user,stamp.astimezone(TZ).date())
                 and not (stamp.astimezone(TZ).date() >= date(2026,11,28) and time(14) <= stamp.astimezone(TZ).time() <= time(14,45))
                 and not covered and early_leave is None):
             kind = 'exit_not_allowed'
@@ -351,10 +363,14 @@ def mappings(request):
     return Response({'created':new})
 
 
-def departure_time(policy,user):
+def departure_time(policy,user,day=None):
+    if day is not None:
+        from .attendance_schedule import hours
+        return hours(policy,day,user)[1]
     value=(policy.departure_times or {}).get(str(user.pk)) if user else None
     try:return time.fromisoformat(value) if value else time(18)
     except (ValueError,TypeError):return time(18)
+
 
 @api_view(['GET','PUT'])
 @permission_classes([IsAdminUser])

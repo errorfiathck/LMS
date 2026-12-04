@@ -137,7 +137,7 @@ function ThemeControl({theme, onToggle}: {theme:'light'|'dark'; onToggle:()=>voi
 }
 
 export default function App() {
-    const [user, setUser] = React.useState(''); const [isStaff, setIsStaff] = React.useState(false); const [summary, setSummary] = React.useState<Summary>({ course_count: 0, verified_seconds: 0, courses: [] }); const [error, setError] = React.useState(''); const [selected, setSelected] = React.useState<Course | null>(null); const [selectedVideo, setSelectedVideo] = React.useState<Video | null>(null); const [page, setPage] = React.useState<StaffSection>('home'); const [history, setHistory] = React.useState<History[]>([]); const [notifications, setNotifications] = React.useState<Notice[]>([]); const [messages, setMessages] = React.useState<DirectMessage[]>([]); const [loading, setLoading] = React.useState(true); const [theme,setTheme] = React.useState<'light'|'dark'>(()=>chosenTheme() || (window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+    const [user, setUser] = React.useState(''); const [isStaff, setIsStaff] = React.useState(false); const [summary, setSummary] = React.useState<Summary>({ course_count: 0, verified_seconds: 0, courses: [] }); const [error, setError] = React.useState(''); const [selected, setSelected] = React.useState<Course | null>(null); const [selectedVideo, setSelectedVideo] = React.useState<Video | null>(null); const [page, setPage] = React.useState<StaffSection>(()=>staffDestinations.find(d=>window.location.hash==='#staff/'+d.id)?.id||'home'); const [history, setHistory] = React.useState<History[]>([]); const [notifications, setNotifications] = React.useState<Notice[]>([]); const [messages, setMessages] = React.useState<DirectMessage[]>([]); const [loading, setLoading] = React.useState(true); const [theme,setTheme] = React.useState<'light'|'dark'>(()=>chosenTheme() || (window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
     const [notificationsLoading,setNotificationsLoading]=React.useState(false);const [notificationsNext,setNotificationsNext]=React.useState<string|null>(null);
     const profileDirty=React.useRef(false);
     const leaveProfile=()=>!profileDirty.current||window.confirm('تغییرات پروفایل ذخیره نشده است. بدون ذخیره خارج می‌شوید؟');
@@ -152,7 +152,7 @@ export default function App() {
     const [displayName,setDisplayName]=React.useState('');
     const pendingTelegramLink=React.useRef(window.location.hash==='#telegram-link');
     const pendingNotificationLink=React.useRef(window.location.hash==='#notifications');
-    const [panel,setPanel]=React.useState<'admin'|'staff'>(()=>['#staff','#notifications'].includes(window.location.hash)?'staff':'admin');
+    const [panel,setPanel]=React.useState<'admin'|'staff'>(()=>(['#staff','#notifications'].includes(window.location.hash)||window.location.hash.startsWith('#staff/'))?'staff':'admin');
     const [switchingPanel,setSwitchingPanel]=React.useState(false);
     const panelRef=React.useRef(panel);panelRef.current=panel;
     const switchLock=React.useRef(false);
@@ -169,8 +169,8 @@ export default function App() {
     },[]);
     const resetWorkspace = () => { setStaffScriptRequest(undefined); setPreviewUserId(''); setSelected(null);setSelectedVideo(null);setPage('home');setSummary({course_count:0,verified_seconds:0,courses:[]});setHistory([]);setNotifications([]);setNotificationsNext(null);setNotificationsLoading(false);setMessages([]); };
     const resetPanel = (preserveLink=false) => { adminReturnHash.current=''; const adminLink=preserveLink&&adminSectionFromHash(window.location.hash)?window.location.hash:'';panelRef.current='admin';setPanel('admin');window.history.replaceState(null,'',window.location.pathname+window.location.search+(adminLink|| (pendingNotificationLink.current?'#notifications':''))); };
-    const refresh = async () => {
-        const background=identityRef.current!==null;
+    const refresh = async (silent=false) => {
+        const background=silent||identityRef.current!==null;
         const request=++authRequest.current;if(!background)setLoading(true);setError('');setAuthError(false);
         const controller=new AbortController();
         const timeout=window.setTimeout(()=>controller.abort(),12000);
@@ -207,7 +207,7 @@ export default function App() {
         try {
             if(panelRef.current==='staff')await flushScriptActivity();
             if(next==='staff'&&!fromHistory)adminReturnHash.current=window.location.hash;
-            setStaffScriptRequest(undefined);setSelected(null);setSelectedVideo(null);setPage('home');
+            setStaffScriptRequest(undefined);setSelected(null);setSelectedVideo(null);setPage(staffDestinations.find(d=>window.location.hash==='#staff/'+d.id)?.id||'home');
             panelRef.current=next;setPanel(next);
             if(!fromHistory)window.history.pushState(null,'',window.location.pathname+window.location.search+(next==='staff'?'#staff':adminReturnHash.current));
             window.scrollTo({top:0});
@@ -215,11 +215,11 @@ export default function App() {
         finally {switchLock.current=false;setSwitchingPanel(false)}
     };
     React.useEffect(()=>{
-        const navigate=()=>{void switchPanel(['#staff','#notifications'].includes(window.location.hash)?'staff':'admin',true)};
+        const navigate=()=>{const linked=staffDestinations.find(d=>window.location.hash==='#staff/'+d.id);if(linked)setPage(linked.id);void switchPanel((['#staff','#notifications'].includes(window.location.hash)||window.location.hash.startsWith('#staff/'))?'staff':'admin',true)};
         window.addEventListener('popstate',navigate);window.addEventListener('hashchange',navigate);
         return()=>{window.removeEventListener('popstate',navigate);window.removeEventListener('hashchange',navigate)};
     },[]);
-    React.useEffect(() => { void refresh(); const changed=(event:Event)=>{if(event instanceof StorageEvent&&event.key&&event.key!==AUTH_CHANGE_KEY)return;void refresh();}; const invalid=()=>{ setLoading(false);setAuthError(false);authRequest.current++;identityRef.current=null;resetWorkspace();resetPanel(true);setUser(''); setIsStaff(false); setSelected(null); setSelectedVideo(null); setPage('home'); setError('نشست مدیریتی معتبر نیست. لطفاً دوباره با حساب مدیر وارد شوید.'); }; window.addEventListener('storage', changed); window.addEventListener('focus', changed); window.addEventListener('hamrah-account-updated', changed); window.addEventListener('hamrah-admin-session-invalid', invalid); return ()=>{ window.removeEventListener('storage', changed); window.removeEventListener('focus', changed); window.removeEventListener('hamrah-account-updated', changed); window.removeEventListener('hamrah-admin-session-invalid', invalid); }; }, []);
+    React.useEffect(() => { void refresh(); const changed=(event:Event)=>{if(event instanceof StorageEvent&&event.key&&event.key!==AUTH_CHANGE_KEY)return;void refresh(true);}; const invalid=()=>{ setLoading(false);setAuthError(false);authRequest.current++;identityRef.current=null;resetWorkspace();resetPanel(true);setUser(''); setIsStaff(false); setSelected(null); setSelectedVideo(null); setPage('home'); setError('نشست مدیریتی معتبر نیست. لطفاً دوباره با حساب مدیر وارد شوید.'); }; window.addEventListener('storage', changed); window.addEventListener('focus', changed); window.addEventListener('hamrah-account-updated', changed); window.addEventListener('hamrah-admin-session-invalid', invalid); return ()=>{ window.removeEventListener('storage', changed); window.removeEventListener('focus', changed); window.removeEventListener('hamrah-account-updated', changed); window.removeEventListener('hamrah-admin-session-invalid', invalid); }; }, []);
     const logout = async () => { if(!leaveProfile())return;profileDirty.current=false;authRequest.current++;try { await flushScriptActivity(); const response=await fetch('/api/auth/logout/', { method: 'POST', credentials: 'include', headers: { 'X-CSRFToken': cookie('csrftoken') } }); if(!response.ok) throw new Error(); announceAuthChange();identityRef.current=null;resetWorkspace();resetPanel();setDisplayName('');setUser(''); setIsStaff(false); setSelected(null); setSelectedVideo(null); setPage('home') } catch { resumeScriptActivity(); setError('خروج از حساب انجام نشد. اتصال را بررسی کنید و دوباره تلاش کنید.') } finally {setLoading(false)} };
     const choosePanelUser=async (value:string)=>{
         if(!identityRef.current?.isStaff||previewLock.current||switchLock.current||value===previewUserId)return;
@@ -345,7 +345,7 @@ export default function App() {
                 <SidebarAccount name={displayName||user} disabled={switchingPanel} onProfile={()=>staffNavigate('profile')} onLogout={logout}/>
             </div>
         }>
-            <WorkspaceSidebar items={staffItems} current={visibleStaffPage} onNavigate={staffNavigate}/>
+            <WorkspaceSidebar items={staffItems} current={visibleStaffPage} onNavigate={staffNavigate} linkFor={id=>'#staff/'+id}/>
         </AppNavigation>
         <section className="main-area"><header className="topbar workspace-topbar">
             <WorkspaceBreadcrumb root="فضای آموزشی" current={staffCurrent?.label || 'نمای کلی'} detail={selectedVideo?.title || selected?.title} onRoot={!previewUserId && (page !== 'home' || selected) ? () => staffNavigate('home') : undefined}/>
@@ -444,7 +444,7 @@ function AdminPanel({ active, username, displayName, onLogout, theme, onToggleTh
         const allowed = availableDestinations(adminDestinations, access.grants);
         const linked = () => {
             const hash = window.location.hash;
-            if (hash === '#staff' || hash === '#notifications') return;
+            if (hash === '#staff' || hash === '#notifications' || hash.startsWith('#staff/')) return;
             const next = adminSectionFromHash(hash);
             setDeniedRoute(Boolean(next && !allowed.some(item => item.id === next)));
             const fallback = allowed.find(item => item.id !== 'my-leave')?.id || 'my-leave';
@@ -710,7 +710,7 @@ function AdminPanel({ active, username, displayName, onLogout, theme, onToggleTh
                 <SidebarAccount name={displayName||username} disabled={switchingPanel} onProfile={()=>void onOpenProfile()} onLogout={onLogout}/>
             </div>
         }>
-            <WorkspaceSidebar items={items} current={section} onNavigate={openAdmin}/>
+            <WorkspaceSidebar items={items} current={section} onNavigate={openAdmin} linkFor={id=>adminHash(id as AdminDestination)}/>
         </AppNavigation>
         <section className="main-area">
             <header className="topbar workspace-topbar">

@@ -108,7 +108,12 @@ def build_row(assignment, roots, tests):
     complete = sum(progress.get(root.pk) is not None and progress[root.pk].state == 'completed' for root in roots)
     current=next((root for root in roots if not progress.get(root.pk) or progress[root.pk].state!='completed'),None)
     starts=[p.started_at for p in progress.values() if p.started_at]
+    from .training_time import totals
+    from django.utils import timezone
+    timing=totals(assignment,timezone.now())
+    penalties=[{'reason':p.resource.title if p.resource else 'جریمه مسیر','amount':p.amount_tomans} for p in assignment.penalties.select_related('resource')]
     return {
+        'interaction_seconds':timing['total_interaction_seconds'],'page_seconds':timing['total_page_seconds'],'wasted_seconds':timing['break_seconds'],'penalty_details':penalties,'penalty_count':len(penalties),'penalty_total':sum(p['amount'] for p in penalties),'stage_number':roots.index(current)+1 if current else len(roots),
         'current_stage':current.title if current else 'تکمیل همه مراحل','started_at':min(starts) if starts else None,'ended_at':assignment.ended_at,
         'user_id': assignment.user_id, 'assignment_id': str(assignment.pk), 'name': assignment.user.get_full_name() or assignment.user.username,
         'phone': assignment.user.username, 'active': assignment.user.is_active, 'status': status,

@@ -8,4 +8,4 @@ export function PayrollDeductions({values:d}:{values:Values}){
  const total=rows.reduce((sum,[,value])=>sum+value,0);
  return <section className="pay-table-deductions" aria-label="ریز کسورات حقوق"><small>کسورات آخرین ذخیره · ریال</small><dl>{rows.map(([label,value])=><div key={label}><dt>{label}</dt><dd className={payrollAmountTone(value,'deduction')}>{money(value)}</dd></div>)}<div className="pay-deductions-total"><dt>جمع کسورات</dt><dd dir="ltr" className={payrollAmountTone(total,'deduction')}>{money(total)}</dd></div></dl></section>
 }
-export function shortfallEstimate(minutes:number){return roundedPayrollMinutes(minutes)*907500/60}
+export function shortfallEstimate(minutes:number, hourlyRate=907500){return roundedPayrollMinutes(minutes)*hourlyRate/60}

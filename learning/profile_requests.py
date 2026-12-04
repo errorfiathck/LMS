@@ -67,9 +67,6 @@ def own_requests(request):
             profile,_=UserProfile.objects.select_for_update().get_or_create(user=user)
             if ProfileChangeRequest.objects.filter(user=user,status='pending').exists():return Response({'detail':'یک درخواست در انتظار بررسی دارید؛ ابتدا منتظر نتیجه بمانید یا آن را لغو کنید.'},status=409)
             changes={key:value for key,value in validator.validated_data.items() if key!='identity_document' and value!=current_profile_value(user,profile,key)}
-            marital=changes.get('marital_status',profile.marital_status)
-            if marital!='married' and changes.get('children_count') is not None:raise ValidationError({'children_count':'تعداد فرزندان فقط برای وضعیت متأهل ثبت می‌شود.'})
-            if 'marital_status' in changes and marital!='married' and profile.children_count is not None:changes['children_count']=None
             upload=validator.validated_data.get('identity_document')
             if not changes and not upload:raise ValidationError('حداقل یک تغییر مشخص کنید.')
             proof=None

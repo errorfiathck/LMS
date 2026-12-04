@@ -1,3 +1,6 @@
+import {normalLinkClick,attendanceLink,attendanceView} from './sectionLinks';
+import {DateHoursSettings} from './DateHoursSettings';
+import {AttendanceOverview} from './AttendanceOverview';
 import {PersonalAttendanceSettings} from './PersonalAttendanceSettings';
 import {DepartureSettings} from './DepartureSettings';
 import {CheckoutSettings} from './CheckoutSettings';
@@ -43,16 +46,15 @@ const csrfToken = () => document.cookie.split('; ').find(value=>value.startsWith
 type AttendanceProps = {userId?:number; administrative?:boolean; canWrite?:boolean; personnelPicker?:React.ReactNode};
 
 export function Attendance(props:AttendanceProps) {
-    const [view,setView] = React.useState<'roster'|'logs'|'settings'|'leave'>('roster');
-    const [visitedLogs,setVisitedLogs]=React.useState(false);
+    const [view,setView] = React.useState<'overview'|'roster'|'logs'|'settings'|'leave'>(attendanceView);
+    const [visitedLogs,setVisitedLogs]=React.useState(attendanceView()==='logs');
+    React.useEffect(()=>{const update=()=>{const next=attendanceView();setView(next);if(next==='logs')setVisitedLogs(true)};window.addEventListener('hashchange',update);return()=>window.removeEventListener('hashchange',update)},[]);
     if(!props.administrative)return <AttendanceLog {...props}/>;
     return <>
         <nav className="clock-roster-tabs workspace-segments" aria-label="نماهای حضور و غیاب">
-            <button type="button" aria-pressed={view==='roster'} onClick={()=>setView('roster')}>وضعیت روزانه پرسنل</button>
-            <button type="button" aria-pressed={view==='logs'} onClick={()=>{setVisitedLogs(true);setView('logs')}}>گزارش تردد</button>
-            <button type="button" aria-pressed={view==='settings'} onClick={()=>setView('settings')}>تنظیمات</button>
-            <button type="button" aria-pressed={view==='leave'} onClick={()=>setView('leave')}>درخواست‌های مرخصی</button>
+            {([['overview','نمای کلی'],['roster','وضعیت روزانه پرسنل'],['logs','گزارش تردد'],['settings','تنظیمات'],['leave','درخواست‌های مرخصی']] as const).map(([key,label])=><a key={key} href={attendanceLink(key)} aria-current={view===key?'page':undefined} aria-pressed={view===key} onClick={e=>{if(normalLinkClick(e)){e.preventDefault();location.hash=attendanceLink(key);setView(key);if(key==='logs')setVisitedLogs(true)}}}>{label}</a>)}
         </nav>
+        {view==='overview'&&<AttendanceOverview onNavigate={next=>{if(next==='logs')setVisitedLogs(true);setView(next)}}/>}
         {view==='roster'&&<AttendanceRoster/>}
         {visitedLogs&&<div hidden={view!=='logs'}><AttendanceLog administrative canWrite={props.canWrite} active={view==='logs'}/></div>}
         {view==='settings'&&<AttendanceSettings {...props}/>}
@@ -75,8 +77,8 @@ function SettingsIcon({kind}:{kind:string}) {
 }
 function AttendanceSettings({canWrite=false,personnelPicker,userId}:AttendanceProps) {
     const id=React.useId();
-    const [area,setArea]=React.useState<SettingsArea>('hours');
-    const [visited,setVisited]=React.useState<SettingsArea[]>(['hours']);
+    const [area,setArea]=React.useState<SettingsArea>(()=>settingsAreas.find(a=>a.key===new URLSearchParams(location.hash.split('?')[1]||'').get('area'))?.key||'hours');
+    const [visited,setVisited]=React.useState<SettingsArea[]>(settingsAreas.map(a=>a.key));
     const current=settingsAreas.find(item=>item.key===area)!;
     return <section className="clock-page clock-workspace attendance-settings" dir="rtl" aria-labelledby={id}>
         <header className="as-hero workspace-hero workspace-hero-attached">
@@ -86,9 +88,9 @@ function AttendanceSettings({canWrite=false,personnelPicker,userId}:AttendancePr
         </header>
         <div className="as-layout">
             <nav className="as-nav" aria-label="دسته‌بندی تنظیمات حضور و غیاب">
-                {settingsAreas.filter(item=>item.key!=='devices'||personnelPicker).map(item=><button key={item.key} type="button" aria-pressed={area===item.key} aria-controls={id+'-'+item.key} onClick={()=>{setArea(item.key);setVisited(old=>old.includes(item.key)?old:[...old,item.key])}}>
+                {settingsAreas.filter(item=>item.key!=='devices'||personnelPicker).map(item=><a key={item.key} href={attendanceLink('settings',item.key)} aria-pressed={area===item.key} aria-controls={id+'-'+item.key} onClick={e=>{if(!normalLinkClick(e))return;e.preventDefault();history.replaceState(null,'',attendanceLink('settings',item.key));setArea(item.key);setVisited(old=>old.includes(item.key)?old:[...old,item.key])}}>
                     <span className="as-nav-icon"><SettingsIcon kind={item.icon}/></span><span><b>{item.title}</b><small>{item.description}</small></span><span className="as-chevron" aria-hidden="true">‹</span>
-                </button>)}
+                </a>)}
                 <p className="as-nav-note">هر بخش دکمه ذخیره مستقل دارد. جابه‌جایی بین بخش‌ها، تغییرات واردشده را حفظ می‌کند.</p>
             </nav>
             <div className="as-content">
@@ -350,7 +352,7 @@ function AttendancePolicyForm({canWrite}:{canWrite:boolean}) {
         {error && <p role="alert">{error} {!policy&&<button type="button" onClick={reload}>تلاش دوباره</button>}</p>}
         {message && <p role="status" className="clock-success">{message}</p>}
         </section>
-        <TardinessExemptions canWrite={canWrite}/>
+        <DateHoursSettings canWrite={canWrite}/><TardinessExemptions canWrite={canWrite}/>
     </>;
 }
 

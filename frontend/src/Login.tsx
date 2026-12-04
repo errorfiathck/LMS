@@ -70,7 +70,7 @@ export function Login({ onSuccess }: { onSuccess: () => Promise<void> }) {
                 {challenge&&!verified && <button type="button" className="otp-resend" disabled={busy || left > 0} onClick={() => void request()}>{left > 0 ? `درخواست مجدد تا ${new Intl.NumberFormat('fa-IR').format(left)} ثانیه دیگر` : 'دریافت دوباره کد ورود'}</button>}{!challenge && method!=='password' && left > 0 && <p className="otp-timing">برای درخواست دوباره {new Intl.NumberFormat('fa-IR').format(left)} ثانیه صبر کنید.</p>}
             </form>
             {verified&&remaining===0&&<button className="otp-resend" type="button" onClick={()=>choose('recovery')}>دریافت کد جدید</button>}
-            {method==='password'&&<button className="otp-resend" type="button" disabled={busy} onClick={()=>choose('recovery')}>گذرواژه را فراموش کرده‌ام</button>}
+            {method!=='recovery'&&!challenge&&<button className="otp-resend" type="button" disabled={busy} onClick={()=>choose('recovery')}>گذرواژه را فراموش کرده‌ام</button>}
             {recovery&&<button className="otp-resend" type="button" disabled={busy} onClick={()=>choose('password')}>بازگشت به ورود</button>}
             <div className="otp-support"><span aria-hidden="true">ⓘ</span><p>ورود فقط برای اعضای ثبت‌شده امکان‌پذیر است.<br />برای دریافت دسترسی، با مدیر تیم خود در ارتباط باشید.</p></div></div><footer className="otp-access-footer">{academyName} · فضای یادگیری سازمان شما</footer></section></main>;
 }

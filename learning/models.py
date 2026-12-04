@@ -366,6 +366,7 @@ def checkout_policy_start():
 
 
 class AttendancePolicy(models.Model):
+    leave_options = models.JSONField(default=dict, blank=True)
     leave_sos_monthly_limit = models.PositiveIntegerField(default=1)
     departure_times = models.JSONField(default=dict, blank=True)
     checkout_enabled = models.BooleanField(default=True)
@@ -580,7 +581,9 @@ class PayrollPayment(models.Model):
 class PayrollMonth(models.Model):
     rewards = models.JSONField(null=True, blank=True)
     working_days_override = models.PositiveSmallIntegerField(null=True, blank=True)
-    seniority_allowance = models.PositiveBigIntegerField(default=0)
+    seniority_allowance = models.DecimalField(max_digits=14, decimal_places=1, default=0, validators=[MinValueValidator(0)])
+    leave_bonus_override_rials = models.PositiveBigIntegerField(null=True, blank=True)
+    shortfall_override_rials = models.PositiveBigIntegerField(null=True, blank=True)
     work_shortfall_minutes = models.PositiveIntegerField(default=0)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='payroll_months')
     month = models.CharField(max_length=7)
@@ -598,3 +601,9 @@ class PayrollMonth(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['user','month'],name='unique_payroll_user_month')]
+
+
+class PayrollPolicy(models.Model):
+    month = models.CharField(max_length=7, unique=True)
+    values = models.JSONField(default=dict)
+    revision = models.PositiveIntegerField(default=0)

@@ -5,7 +5,8 @@ import './workspace-navigation.css';
 
 export type Command = {id: string; label: string; description?: string; keywords?: string; matched?: boolean; run: () => void};
 
-export function WorkspaceSidebar({items, current, onNavigate}: {
+export function WorkspaceSidebar({items, current, onNavigate, linkFor}: {
+    linkFor?: (id:string)=>string;
     items: readonly Destination[];
     current: string;
     onNavigate: (id: string) => void;
@@ -27,10 +28,7 @@ export function WorkspaceSidebar({items, current, onNavigate}: {
             </button>
             <ul id={groupId + index} hidden={closed.includes(group)}>
                 {items.filter(item => item.group === group).map(item => <li key={item.id}>
-                    <button type="button" className={item.id === current ? 'nav-item active' : 'nav-item'}
-                        aria-current={item.id === current ? 'page' : undefined} onClick={() => onNavigate(item.id)}>
-                        <span className="nav-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span>
-                    </button>
+                    {linkFor?<a href={linkFor(item.id)} className={item.id===current?'nav-item active':'nav-item'} aria-current={item.id===current?'page':undefined} onClick={event=>{if(event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();onNavigate(item.id)}}}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span></a>:<button type="button" className={item.id===current?'nav-item active':'nav-item'} aria-current={item.id===current?'page':undefined} onClick={()=>onNavigate(item.id)}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span></button>}
                 </li>)}
             </ul>
         </div>)}
